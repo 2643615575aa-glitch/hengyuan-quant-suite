@@ -1,0 +1,116 @@
+"""配置加载：从本地 .env 和环境变量读取设置，所有参数默认安全（模拟盘模式）。"""
+from dataclasses import dataclass
+import os
+from pathlib import Path
+
+BOT_DIR = Path(__file__).resolve().parent
+
+
+def load_dotenv(path=None):
+    env_path = path or (BOT_DIR / '.env')
+    if not env_path.exists():
+        return
+    for raw in env_path.read_text(encoding='utf-8').splitlines():
+        line = raw.strip()
+        if not line or line.startswith('#') or '=' not in line:
+            continue
+        k, v = line.split('=', 1)
+        k, v = k.strip(), v.strip().strip('"').strip("'")
+        os.environ.setdefault(k, v)
+
+
+def _bool(name, default=False):
+    val = os.environ.get(name)
+    if val is None:
+        return default
+    return val.strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+def _float(name, default):
+    val = os.environ.get(name)
+    return float(val) if val not in (None, '') else default
+
+
+DEFAULT_SYMBOLS = (
+    'BTCUSDT', 'ETHUSDT', 'BNBUSDT', 'SOLUSDT', 'XRPUSDT',
+    'DOGEUSDT', 'ADAUSDT', 'AVAXUSDT', 'LINKUSDT', 'LTCUSDT',
+)
+
+
+@dataclass(frozen=True)
+class Config:
+    # 交易标的（币安现货交易对）
+    symbols: tuple = DEFAULT_SYMBOLS
+
+    # V3.1 冻结策略参数（请勿随意根据历史反复修改）
+    ma_window: int = 200
+    atr_window: int = 20
+    k_entry: float = 3.0
+    k_exit: float = 4.0
+    max_risk_per_trade: float = 0.10
+    max_stop_width: float = 0.30
+    est_one_way_fee: float = 0.0015  # 估算单边 0.10% 手续费 + 0.05% 滑点
+
+    # 运行与风控开关
+    live_trading: bool = False
+    live_confirm: str = 'NO'
+    binance_testnet: bool = False
+    api_key: str = ''
+    api_secret: str = ''
+    https_proxy: str = ''
+
+    initial_capital_usdt: float = 10000.0
+    max_single_order_usdt: float = 1500.0
+    max_portfolio_drawdown: float = 0.35
+    data_stale_max_days: int = 2
+
+    # 通知配置
+    webhook_url: str = ''
+    telegram_bot_token: str = ''
+    telegram_chat_id: str = ''
+    smtp_host: str = 'smtp.qq.com'
+    smtp_port: int = 465
+    smtp_user: str = ''
+    smtp_pass: str = ''
+    mail_to: str = ''
+    email_mode: str = 'off'  # off | trades_only | always
+
+    @property
+    def is_live_armed(self) -> bool:
+        return (
+            self.live_trading
+            and self.live_confirm == 'I_UNDERSTAND_REAL_MONEY'
+            and bool(self.api_key)
+            and bool(self.api_secret)
+        )
+
+    @property
+    def binance_base_url(self) -> str:
+        return 'https://testnet.binance.vision' if self.binance_testnet else 'https://api.binance.com'
+
+    @classmethod
+    def from_env(cls):
+        load_dotenv()
+        raw_syms = os.environ.get('SYMBOLS', '').strip()
+        syms = tuple(s.strip().upper() for s in raw_syms.split(',') if s.strip()) if raw_syms else DEFAULT_SYMBOLS
+        return cls(
+            symbols=syms,
+            live_trading=_bool('LIVE_TRADING', False),
+            live_confirm=os.environ.get('LIVE_CONFIRM', 'NO').strip(),
+            binance_testnet=_bool('BINANCE_TESTNET', False),
+            api_key=os.environ.get('BINANCE_API_KEY', '').strip(),
+            api_secret=os.environ.get('BINANCE_API_SECRET', '').strip(),
+            https_proxy=os.environ.get('HTTPS_PROXY', '').strip(),
+            initial_capital_usdt=_float('INITIAL_CAPITAL_USDT', 10000.0),
+            max_single_order_usdt=_float('MAX_SINGLE_ORDER_USDT', 1500.0),
+            max_portfolio_drawdown=_float('MAX_PORTFOLIO_DRAWDOWN', 0.35),
+            webhook_url=os.environ.get('WEBHOOK_URL', '').strip(),
+            telegram_bot_token=os.environ.get('TELEGRAM_BOT_TOKEN', '').strip(),
+            telegram_chat_id=os.environ.get('TELEGRAM_CHAT_ID', '').strip(),
+            smtp_host=os.environ.get('SMTP_HOST', 'smtp.qq.com').strip() or 'smtp.qq.com',
+            smtp_port=int(_float('SMTP_PORT', 465)),
+            smtp_user=os.environ.get('SMTP_USER', '').strip(),
+            smtp_pass=os.environ.get('SMTP_PASS', '').strip(),
+            mail_to=os.environ.get('MAIL_TO', '').strip(),
+            email_mode=os.environ.get('EMAIL_MODE', 'off').strip().lower() or 'off',
+        )

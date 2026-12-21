@@ -1,0 +1,35 @@
+# Secrets & Credentials (NEVER commit)
+.env
+*.env
+!.env.example
+binance_node.json
+!binance_node.example.json
+*.pem
+*.key
+ecs_relay*
+ecs_hosts*
+mobile.bin
+
+# Live State, Ledger, Databases & Backups
+*.sqlite3
+*.db
+state.json
+state_v36.json
+web_snapshot.json
+equity_*.csv
+trades_*.csv
+reports/
+reports_v36/
+backups/
+*.log
+
+# Python & IDE
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

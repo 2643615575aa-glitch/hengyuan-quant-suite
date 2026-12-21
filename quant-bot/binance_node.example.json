@@ -1,0 +1,26 @@
+{
+  "log": {
+    "level": "warn"
+  },
+  "inbounds": [
+    {
+      "type": "mixed",
+      "tag": "mixed-in",
+      "listen": "127.0.0.1",
+      "listen_port": 10818
+    }
+  ],
+  "outbounds": [
+    {
+      "type": "trojan",
+      "tag": "proxy",
+      "server": "your-proxy-server.example.com",
+      "server_port": 443,
+      "password": "YOUR_PROXY_PASSWORD",
+      "tls": {
+        "enabled": true,
+        "server_name": "your-proxy-server.example.com"
+      }
+    }
+  ]
+}

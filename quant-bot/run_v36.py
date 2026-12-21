@@ -1,0 +1,347 @@
+"""V3.6 币安现货实盘主程序（统一现金池 + 30/90/180 相对强度分配 + 60天协方差新仓风控）。
+
+用法：
+  python -B run_v36.py                # 每日收盘执行（实盘或模拟盘由 .env 双锁决定）
+  python -B run_v36.py --status       # 只读查看当前各币状态、强度排名与触发价，不改账本
+  python -B run_v36.py --test-binance # 无真单自检（行情、余额、5币测试下单）
+  python -B run_v36.py --test-notify  # 发送测试推送邮件/Webhook
+"""
+import argparse
+import csv
+from dataclasses import replace
+from datetime import date, datetime, timezone
+import json
+from pathlib import Path
+
+from binance_client import BinanceSpotClient
+from config import BOT_DIR, Config
+from dedicated_proxy import dedicated_binance_proxy
+from market_data import get_daily_bars_and_spot
+from notifier import push_notifications, save_report
+from strategy_v31 import compute_indicators
+from strategy_v36 import (
+    EXIT_BUFFER,
+    CoinState,
+    PortfolioState,
+    cov_at,
+    decide,
+    paper_execute,
+    strength_at,
+)
+
+STATE_PATH = BOT_DIR / 'state_v36.json'
+TRADES_CSV = BOT_DIR / 'trades_v36.csv'
+EQUITY_CSV = BOT_DIR / 'equity_v36.csv'
+REPORTS_DIR = BOT_DIR / 'reports_v36'
+
+
+def fmt_px(x: float) -> str:
+    if x >= 100:
+        return f'{x:,.2f}'
+    if x >= 1:
+        return f'{x:.3f}'
+    return f'{x:.5f}'
+
+
+def atomic_write_json(path: Path, obj: dict):
+    tmp = path.with_suffix('.part')
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding='utf-8')
+    tmp.replace(path)
+
+
+def append_csv(path: Path, row: dict):
+    exists = path.exists()
+    with path.open('a', newline='', encoding='utf-8-sig') as f:
+        w = csv.DictWriter(f, fieldnames=list(row.keys()))
+        if not exists:
+            w.writeheader()
+        w.writerow(row)
+
+
+def load_or_init_state(cfg: Config) -> PortfolioState:
+    if STATE_PATH.exists():
+        st = PortfolioState.from_dict(json.loads(STATE_PATH.read_text(encoding='utf-8')))
+        for s in cfg.symbols:
+            st.coins.setdefault(s, CoinState())
+        return st
+    return PortfolioState(
+        cash=cfg.initial_capital_usdt,
+        coins={s: CoinState() for s in cfg.symbols},
+        last_processed_day='',
+        peak_equity=cfg.initial_capital_usdt,
+        created_utc=datetime.now(timezone.utc).isoformat(),
+    )
+
+
+def save_state(st: PortfolioState):
+    data = st.to_dict()
+    data['updated_utc'] = datetime.now(timezone.utc).isoformat()
+    atomic_write_json(STATE_PATH, data)
+
+
+def execute_live(client: BinanceSpotClient, st: PortfolioState, sells, buys, cfg: Config, day: str):
+    """实盘执行：先卖后买，新买单严格不超过昨日池内现金、单笔硬上限与实盘可用 USDT。"""
+    fills, skips = [], []
+    free_bal = client.get_free_balances()
+    pool_cash_before = st.cash
+
+    for s in sells:
+        cs = st.coins[s]
+        flt = client.get_symbol_filters(s)
+        avail = free_bal.get(flt['baseAsset'], 0.0)
+        sell_qty = min(cs.qty, avail)
+        px = client.get_price(s)
+        if sell_qty * px < flt['minNotional']:
+            cs.retry = True
+            skips.append((day, s, 'exit_blocked'))
+            continue
+        cid = f'V36_{s}_{day.replace("-", "")}_S'
+        resp = client.market_sell_qty(s, sell_qty, client_order_id=cid, test_only=False)
+        exec_qty = float(resp.get('executedQty', sell_qty))
+        proceeds = float(resp.get('cummulativeQuoteQty', 0.0))
+        avg_px = proceeds / exec_qty if exec_qty > 0 else px
+        pnl = proceeds - cs.entry_cost
+        st.cash += proceeds
+        fills.append(dict(day=day, symbol=s, side='LIVE_SELL', qty=exec_qty, price=avg_px,
+                          usdt=proceeds, fee=proceeds * cfg.est_one_way_fee, pnl_usdt=pnl))
+        st.coins[s] = CoinState(ref=cs.ref)
+
+    if buys:
+        free_bal = client.get_free_balances()
+        avail_usdt = min(pool_cash_before, free_bal.get('USDT', 0.0) * 0.995)
+        for s, budget, width, _ in buys:
+            flt = client.get_symbol_filters(s)
+            min_n = max(12.0, flt['minNotional'])
+            spend = min(budget, cfg.max_single_order_usdt, avail_usdt)
+            if spend < min_n or spend * (1.0 - width) * (1.0 - EXIT_BUFFER) < flt['minNotional']:
+                skips.append((day, s, 'entry_floor'))
+                continue
+            cid = f'V36_{s}_{day.replace("-", "")}_B'
+            resp = client.market_buy_usdt(s, spend, client_order_id=cid, test_only=False)
+            exec_qty = float(resp.get('executedQty', 0.0))
+            spent = float(resp.get('cummulativeQuoteQty', spend))
+            avg_px = spent / exec_qty if exec_qty > 0 else client.get_price(s)
+            st.cash = max(0.0, st.cash - spent)
+            avail_usdt = max(0.0, avail_usdt - spent)
+            cs = st.coins[s]
+            cs.qty = exec_qty
+            cs.stop = avg_px * (1.0 - width)
+            cs.retry = False
+            cs.entry_day = day
+            cs.entry_price = avg_px
+            cs.entry_cost = spent
+            fills.append(dict(day=day, symbol=s, side='LIVE_BUY', qty=exec_qty, price=avg_px,
+                              usdt=spent, fee=spent * cfg.est_one_way_fee, pnl_usdt=0.0))
+    return fills, skips
+
+
+def test_binance_connection(cfg: Config):
+    client = BinanceSpotClient(cfg.binance_base_url, cfg.api_key, cfg.api_secret, cfg.https_proxy)
+    print(f'策略版本: V3.6 统一现金池 + 相对强度分配')
+    print(f'测试节点: {cfg.binance_base_url}  代理: {cfg.https_proxy or "系统默认"}')
+    print(f'监控币种 ({len(cfg.symbols)}个): {", ".join(cfg.symbols)}')
+    print(f'资金配置: 现金池 {cfg.initial_capital_usdt:,.2f} USDT | 单笔上限 {cfg.max_single_order_usdt:,.2f} USDT | 实盘开关: {"已开启" if cfg.is_live_armed else "关闭(安全)"}')
+    client.ping()
+    st_ms = client.server_time_ms()
+    print(f'[OK] 公共行情连通 | 服务器时间 {st_ms}')
+    for sym in cfg.symbols:
+        bars, px, src = get_daily_bars_and_spot(client, sym, allow_fallback=False)
+        print(f'  [行情OK] {sym:10s} 现价 {fmt_px(px):>10s} | 日K {len(bars)} 根 (最新 {bars[-1][0]}, 源:{src})')
+    if cfg.api_key and cfg.api_secret:
+        bal = client.get_free_balances()
+        print(f'[OK] API 签名与 IP 白名单认证通过 | 现货可用 USDT: {bal.get("USDT", 0.0):,.2f}')
+        for sym in cfg.symbols:
+            client.market_buy_usdt(sym, 20.0, f'V36_TEST_{sym}', test_only=True)
+            print(f'  [下单测试OK] {sym} (/api/v3/order/test 通过，未产生真实成交)')
+
+
+def run_once(cfg: Config, status_only: bool = False):
+    live = cfg.is_live_armed and not status_only
+    if cfg.live_trading and not cfg.is_live_armed:
+        print('[安全拦截] LIVE_TRADING=true 但未同时满足 LIVE_CONFIRM 与 API 密钥，已降级为模拟盘！')
+
+    mode_label = 'LIVE 实盘' if live else ('STATUS 只读' if status_only else 'PAPER 模拟盘')
+    client = BinanceSpotClient(cfg.binance_base_url, cfg.api_key, cfg.api_secret, cfg.https_proxy)
+    st = load_or_init_state(cfg)
+    syms = list(cfg.symbols)
+    today_utc = datetime.now(timezone.utc).date()
+
+    # 1. 拉取全部币种已完成日线与现价（实盘严禁降级）
+    bars_map, spot_map, sources = {}, {}, set()
+    for s in syms:
+        bars, spot, src = get_daily_bars_and_spot(client, s, allow_fallback=not live)
+        latest = date.fromisoformat(bars[-1][0])
+        if (today_utc - latest).days > cfg.data_stale_max_days:
+            raise RuntimeError(f'{s} 行情过期：最新完整日线 {latest}，今日 UTC {today_utc}')
+        bars_map[s] = bars
+        spot_map[s] = spot
+        sources.add(src)
+
+    common_days = sorted(set.intersection(*({b[0] for b in bars_map[s]} for s in syms)))
+    report_day = common_days[-1]
+
+    # 2. 构造行情指标、横截面强度排名与 60 天协方差矩阵
+    mkt = {}
+    closes_dict = {}
+    series_dict = {}
+    for s in syms:
+        trimmed = [b for b in bars_map[s] if b[0] <= report_day]
+        ma, a20 = compute_indicators(trimmed, cfg.ma_window, cfg.atr_window)
+        mkt[s] = (trimmed[-1][4], ma, a20)
+        closes_dict[s] = {b[0]: b[4] for b in trimmed}
+        series_dict[s] = [(b[0], b[4]) for b in trimmed]
+
+    ranks = strength_at(closes_dict, report_day)
+    cov = cov_at(series_dict, report_day)
+
+    already_done = (st.last_processed_day == report_day)
+    first_init = (not st.last_processed_day)
+    # 兼容新加入组合的标的（ref 尚未初始化时以最新收盘价初始化）
+    newly_added = [s for s in syms if st.coins[s].ref <= 0]
+    for s in newly_added:
+        st.coins[s].ref = mkt[s][0]
+    # 清理已移出监控且零持仓的旧标的
+    for old_s in [k for k in list(st.coins) if k not in syms and st.coins[k].qty == 0]:
+        st.coins.pop(old_s)
+
+    fills, skips, scale_k = [], [], None
+    circuit_tripped = False
+
+    if first_init:
+        for s in syms:
+            st.coins[s].ref = mkt[s][0]
+        _, _, _, views, _ = decide(st, mkt, ranks, cov, syms, cfg.est_one_way_fee)
+        for s in syms:
+            views[s].action = 'INIT_WATCH'
+            views[s].reason = f'首次初始化参考价（{views[s].reason}）'
+        if not status_only:
+            st.last_processed_day = report_day
+    elif already_done:
+        _, _, _, views, _ = decide(st, mkt, ranks, cov, syms, cfg.est_one_way_fee)
+        for s in syms:
+            views[s].action = 'INIT_WATCH' if s in newly_added else 'ALREADY_DONE'
+            views[s].reason = '新增标的已初始化参考价' if s in newly_added else '今日已处理，跳过防重'
+        if newly_added and not status_only:
+            save_state(st)
+    else:
+        # 若中间跳过 1~2 天，先补齐参考极值
+        missed_days = [d for d in common_days[:-1] if d > st.last_processed_day]
+        for md in missed_days:
+            for s in syms:
+                mc = closes_dict[s][md]
+                if st.coins[s].qty > 0:
+                    st.coins[s].ref = max(st.coins[s].ref, mc)
+                else:
+                    st.coins[s].ref = min(st.coins[s].ref, mc)
+
+        eq_before = st.cash + sum(st.coins[s].qty * spot_map[s] for s in syms)
+        st.peak_equity = max(st.peak_equity, eq_before)
+        dd = eq_before / st.peak_equity - 1.0 if st.peak_equity > 0 else 0.0
+        circuit_tripped = dd <= -cfg.max_portfolio_drawdown
+
+        new_st, sells, buys, views, scale_k = decide(st, mkt, ranks, cov, syms, cfg.est_one_way_fee)
+        if circuit_tripped and buys:
+            for s, _, _, _ in buys:
+                views[s].action = 'BLOCKED'
+                views[s].reason = f'组合回撤熔断({dd:.1%})，暂停新开多仓'
+            buys = []
+
+        if not status_only:
+            st = new_st
+            if live:
+                fills, skips = execute_live(client, st, sells, buys, cfg, report_day)
+            else:
+                fills, skips = paper_execute(st, sells, buys, spot_map, cfg.est_one_way_fee, report_day)
+            st.last_processed_day = report_day
+            for fl in fills:
+                append_csv(TRADES_CSV, {**fl, 'mode': mode_label})
+
+    # 3. 更新净值并持久化
+    total_eq = st.cash + sum(st.coins[s].qty * spot_map[s] for s in syms)
+    st.peak_equity = max(st.peak_equity, total_eq)
+    cur_dd = total_eq / st.peak_equity - 1.0 if st.peak_equity > 0 else 0.0
+    pos_cnt = sum(1 for s in syms if st.coins[s].qty > 0)
+
+    if not status_only and not already_done:
+        save_state(st)
+        append_csv(EQUITY_CSV, {
+            'day': report_day,
+            'run_utc': datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S'),
+            'mode': mode_label,
+            'equity_usdt': round(total_eq, 2),
+            'cash_usdt': round(st.cash, 2),
+            'peak_usdt': round(st.peak_equity, 2),
+            'drawdown': round(cur_dd, 4),
+            'positions': pos_cnt,
+        })
+
+    # 4. 生成报告与推送
+    lines = [
+        f'# V3.6 每日信号与账户报告（{report_day}）',
+        '',
+        f'- 运行模式：**{mode_label}** | 行情源：`{", ".join(sorted(sources))}`',
+        f'- 统一现金池净值：**{total_eq:,.2f} USDT**（现金 {st.cash:,.2f}，初始 {cfg.initial_capital_usdt:,.2f}，收益 {total_eq / cfg.initial_capital_usdt - 1:+.2%}，回撤 {cur_dd:.2%}）',
+        f'- 持仓币数：{pos_cnt} / {len(syms)} | 今日成交：{len(fills)} 笔'
+        + (f' | 新仓协方差缩放：{scale_k:.2f}' if scale_k is not None else '')
+        + (' | **已触发回撤熔断**' if circuit_tripped else ''),
+        '',
+        '| 币种 | 最新收盘 | MA200偏离 | 强度排名(倍率) | 3×ATR宽 | 今日信号 | 当前状态 / 说明 |',
+        '|---|---:|---:|---:|---:|---|---|',
+    ]
+    for s in syms:
+        v = views[s]
+        cs = st.coins[s]
+        pos_txt = f'持仓 {cs.qty:.5g}(止损 {fmt_px(cs.stop)})' if cs.qty > 0 else '空仓'
+        mult = 1.0 + (v.rank - 0.5)
+        lines.append(
+            f'| {s} | {fmt_px(v.close)} | {v.close / v.ma - 1:+.1%} | {v.rank:.2f} ({mult:.2f}x) | '
+            f'{v.width:.1%} | **{v.action}** | {pos_txt}；{v.reason} |'
+        )
+    if fills:
+        lines.extend(['', '## 今日成交明细', ''])
+        for fl in fills:
+            lines.append(
+                f'- `{fl["symbol"]}` **{fl["side"]}** 数量 {fl["qty"]:.6g} @ {fmt_px(fl["price"])} '
+                f'(金额 {fl["usdt"]:.2f} USDT，盈亏 {fl["pnl_usdt"]:+.2f})'
+            )
+    if skips:
+        lines.extend(['', '## 跳过记录', ''])
+        for _, sym, rsn in skips:
+            lines.append(f'- `{sym}`: {rsn}')
+
+    md = '\n'.join(lines)
+    print(md)
+    if not status_only:
+        path = save_report(REPORTS_DIR, report_day, md)
+        print(f'\n[已保存报告] {path}')
+        if not already_done:
+            should_mail = (cfg.email_mode == 'always') or (cfg.email_mode == 'trades_only' and bool(fills))
+            if should_mail or cfg.webhook_url or cfg.telegram_bot_token:
+                mail_cfg = cfg if should_mail else replace(cfg, smtp_user='', smtp_pass='')
+                sent = push_notifications(mail_cfg, f'V3.6 每日报告 ({report_day} | {mode_label})', md)
+                if sent:
+                    print(f'[已推送通知] {", ".join(sent)}')
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--status', action='store_true', help='只读查看状态，不写入账本或下单')
+    parser.add_argument('--test-binance', action='store_true', help='测试币安 API 连通性与下单测试接口')
+    parser.add_argument('--test-notify', action='store_true', help='发送一条测试通知')
+    args = parser.parse_args()
+    cfg = Config.from_env()
+    if args.test_notify:
+        sent = push_notifications(cfg, 'V3.6 机器人推送测试', 'V3.6 每日 08:10 自动报告推送通道正常！')
+        print('[OK] 已发送测试通知到:' if sent else '[提示] 未配置推送通道', ', '.join(sent))
+        return
+
+    with dedicated_binance_proxy(cfg.https_proxy) as proxy_url:
+        run_cfg = replace(cfg, https_proxy=proxy_url)
+        if args.test_binance:
+            test_binance_connection(run_cfg)
+        else:
+            run_once(run_cfg, status_only=args.status)
+
+
+if __name__ == '__main__':
+    main()

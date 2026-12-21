@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>我的量化组合 · V3.6 实盘监控</title>
+<style>
+  :root {
+    --bg-a: #eaf2f8;
+    --bg-b: #f7fafc;
+    --bg-c: #eafbf3;
+    --ink: #0f172a;
+    --ink-2: #334155;
+    --muted: #64748b;
+    --subtle: #94a3b8;
+    --glass: rgba(255, 255, 255, 0.86);
+    --glass-strong: rgba(255, 255, 255, 0.94);
+    --line: rgba(15, 23, 42, 0.07);
+    --line-white: rgba(255, 255, 255, 0.95);
+    --shadow-sm: 0 4px 16px rgba(15, 23, 42, 0.045), 0 1px 2px rgba(15, 23, 42, 0.03);
+    --shadow-md: 0 14px 36px rgba(15, 23, 42, 0.065), 0 2px 6px rgba(15, 23, 42, 0.035);
+    --shadow-lg: 0 20px 44px rgba(15, 23, 42, 0.09);
+    --green: #059669;
+    --green-bright: #10b981;
+    --green-bg: #ecfdf5;
+    --red: #e11d48;
+    --red-bright: #f43f5e;
+    --red-bg: #fff1f2;
+    --amber: #b45309;
+    --amber-bg: #fffbeb;
+    --blue: #0284c7;
+    --blue-bg: #f0f9ff;
+    --seg-bg: rgba(15, 23, 42, 0.055);
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+  body {
+    min-height: 100vh;
+    color: var(--ink);
+    font-family: var(--sans);
+    background:
+      radial-gradient(60% 45% at 8% 0%, rgba(186, 230, 253, 0.45), transparent 70%),
+      radial-gradient(50% 45% at 92% 10%, rgba(167, 243, 208, 0.42), transparent 72%),
+      linear-gradient(155deg, var(--bg-a) 0%, var(--bg-b) 48%, var(--bg-c) 100%);
+    background-attachment: fixed;
+    padding: 24px 20px 56px;
+    line-height: 1.5;
+  }
+
+  .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .wrap { max-width: 1240px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+
+  /* Header */
+  .topbar {
+    display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px;
+  }
+  .pill-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 5px 12px; border-radius: 999px;
+    background: var(--glass-strong); border: 1px solid var(--line-white);
+    box-shadow: var(--shadow-sm); font-size: 12px; font-weight: 600; color: var(--green);
+  }
+  .status-pill.paper { color: var(--blue); }
+  .status-pill.muted { color: var(--muted); font-weight: 500; }
+  .dot {
+    width: 7px; height: 7px; border-radius: 50%; background: currentColor;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+    animation: breathe 2.2s ease-in-out infinite;
+  }
+  @keyframes breathe { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.85); } }
+
+  .page-title { font-size: 28px; font-weight: 800; letter-spacing: -0.025em; color: var(--ink); line-height: 1.18; }
+  .page-sub { font-size: 13px; color: var(--muted); margin-top: 4px; }
+
+  .sync-btn {
+    cursor: pointer; border: none; outline: none;
+    background: #0f172a; color: #fff;
+    padding: 11px 18px; border-radius: 999px;
+    font-family: var(--sans); font-size: 13px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 8px;
+    box-shadow: 0 10px 24px rgba(15, 23, 42, 0.16);
+    transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+  }
+  .sync-btn:hover { background: #1e293b; transform: translateY(-1px); box-shadow: 0 14px 28px rgba(15, 23, 42, 0.22); }
+  .sync-btn:active { transform: scale(0.98); }
+  .sync-btn:disabled { opacity: 0.6; cursor: wait; transform: none; }
+
+  /* Error Banner */
+  .err-banner {
+    display: none; padding: 13px 18px; border-radius: 18px;
+    background: rgba(255, 241, 242, 0.92); border: 1px solid rgba(244, 63, 94, 0.25);
+    color: var(--red); font-size: 13px; font-weight: 500; box-shadow: var(--shadow-sm);
+  }
+
+  /* Hero Bento Row */
+  .hero-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
+  @media (max-width: 900px) { .hero-grid { grid-template-columns: 1fr; } }
+
+  .glass-card {
+    background: var(--glass);
+    backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+    border: 1px solid var(--line-white);
+    border-radius: 26px;
+    box-shadow: var(--shadow-md);
+  }
+
+  .hero-main {
+    padding: 26px 28px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 22px;
+  }
+  .hero-label { font-size: 12.5px; font-weight: 600; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .hero-eq {
+    font-size: 42px; font-weight: 800; letter-spacing: -0.03em; color: var(--ink);
+    line-height: 1.1; margin-top: 6px;
+  }
+  .hero-eq .dec { color: var(--subtle); font-weight: 700; }
+  .hero-eq .unit { font-size: 16px; font-weight: 600; color: var(--muted); margin-left: 6px; letter-spacing: 0; }
+  .hero-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; font-size: 12.5px; }
+  .ret-pill {
+    padding: 4px 10px; border-radius: 999px; font-weight: 700; font-size: 12px;
+    background: var(--green-bg); color: var(--green);
+  }
+  .ret-pill.neg { background: var(--red-bg); color: var(--red); }
+  .meta-chip { color: var(--muted); font-size: 12.5px; }
+
+  .hero-stats {
+    display: grid; grid-template-columns: repeat(3, minmax(92px, 1fr)); gap: 18px;
+    padding-left: 24px; border-left: 1px solid var(--line);
+  }
+  @media (max-width: 680px) {
+    .hero-main { padding: 22px 20px; }
+    .hero-eq { font-size: 34px; }
+    .hero-stats { width: 100%; padding-left: 0; padding-top: 18px; border-left: none; border-top: 1px solid var(--line); gap: 12px; }
+  }
+  .stat-k { font-size: 11.5px; color: var(--subtle); font-weight: 500; }
+  .stat-v { font-size: 20px; font-weight: 700; color: var(--ink); margin-top: 4px; letter-spacing: -0.02em; }
+  .stat-v.pos { color: var(--green); }
+  .stat-v.warn { color: var(--amber); }
+  .stat-v.neg { color: var(--red); }
+  .stat-s { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+  .mini-track { height: 5px; border-radius: 99px; background: rgba(15, 23, 42, 0.07); overflow: hidden; margin-top: 6px; }
+  .mini-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #0ea5e9, #10b981); transition: width 0.4s ease; }
+
+  .hero-dark {
+    padding: 24px 26px; border-radius: 26px;
+    background: linear-gradient(145deg, #0f172a 0%, #10323a 58%, #0f4c4c 100%);
+    color: #fff;
+    box-shadow: 0 18px 40px rgba(15, 45, 55, 0.22);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex; flex-direction: column; justify-content: space-between; gap: 16px;
+    position: relative; overflow: hidden;
+  }
+  .hero-dark::after {
+    content: ""; position: absolute; right: -40px; top: -40px; width: 160px; height: 160px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(52, 211, 153, 0.22), transparent 70%); pointer-events: none;
+  }
+  .hd-top { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: rgba(204, 251, 241, 0.78); font-weight: 600; }
+  .hd-badge { padding: 3px 9px; border-radius: 999px; background: rgba(16, 185, 129, 0.2); color: #6ee7b7; font-size: 11px; }
+  .hd-main { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
+  .hd-sub { font-size: 12.5px; color: rgba(226, 232, 240, 0.72); margin-top: 4px; }
+  .hd-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.12);
+    font-size: 12px; color: rgba(204, 251, 241, 0.85);
+  }
+  .hd-foot strong { color: #fff; font-weight: 700; }
+
+  /* Section Header + Apple Segmented Control */
+  .sec-bar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+    margin-bottom: 12px;
+  }
+  .sec-title { font-size: 17px; font-weight: 700; letter-spacing: -0.015em; color: var(--ink); }
+  .sec-sub { font-size: 12.5px; color: var(--muted); }
+
+  .seg {
+    display: inline-flex; padding: 3px; border-radius: 12px;
+    background: var(--seg-bg); gap: 2px;
+  }
+  .seg button {
+    cursor: pointer; border: none; background: transparent; color: var(--muted);
+    padding: 6px 13px; border-radius: 9px; font-family: var(--sans); font-size: 12.5px; font-weight: 600;
+    transition: all 0.16s ease;
+  }
+  .seg button.active {
+    background: #fff; color: var(--ink);
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+
+  /* 5-Coin Apple Card Grid */
+  .coin-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+  @media (max-width: 1120px) { .coin-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 720px) { .coin-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } }
+  @media (max-width: 460px) { .coin-grid { grid-template-columns: 1fr; } }
+
+  .coin-card {
+    background: var(--glass-strong);
+    backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    border: 1px solid var(--line-white);
+    border-radius: 22px; padding: 18px;
+    box-shadow: var(--shadow-sm);
+    display: flex; flex-direction: column; justify-content: space-between; gap: 14px;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+  }
+  .coin-card:hover { transform: translateY(-3px); box-shadow: var(--shadow-lg); }
+  .coin-card.holding { border-color: rgba(16, 185, 129, 0.45); box-shadow: 0 10px 28px rgba(16, 185, 129, 0.12); }
+
+  .cc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .cc-sym { font-size: 16px; font-weight: 800; letter-spacing: -0.02em; color: var(--ink); }
+  .cc-name { font-size: 12px; color: var(--subtle); margin-top: 1px; }
+  .mult-chip {
+    padding: 3px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+    background: #f1f5f9; color: var(--ink-2);
+  }
+  .mult-chip.strong { background: var(--green-bg); color: var(--green); }
+
+  .cc-price-row { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+  .cc-price { font-size: 21px; font-weight: 800; letter-spacing: -0.025em; color: var(--ink); }
+  .cc-chg { font-size: 11.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px; }
+  .cc-chg.pos { background: var(--green-bg); color: var(--green); }
+  .cc-chg.neg { background: var(--red-bg); color: var(--red); }
+
+  .spark-wrap { margin-top: 8px; height: 34px; display: flex; align-items: center; }
+  .spark-wrap svg { width: 100%; height: 34px; overflow: visible; display: block; }
+
+  .cc-kv {
+    padding-top: 12px; border-top: 1px solid var(--line);
+    display: flex; flex-direction: column; gap: 6px; font-size: 12px;
+  }
+  .kv-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .kv-k { color: var(--subtle); }
+  .kv-v { font-weight: 600; color: var(--ink-2); }
+  .kv-v.pos { color: var(--green); }
+  .kv-v.neg { color: var(--red); }
+  .kv-v.warn { color: var(--amber); }
+
+  .cc-foot {
+    text-align: center; padding: 7px 10px; border-radius: 12px;
+    font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .cc-foot.flat { background: #f1f5f9; color: #475569; }
+  .cc-foot.warn { background: var(--amber-bg); color: var(--amber); }
+  .cc-foot.hold { background: var(--green-bg); color: var(--green); }
+  .cc-foot.buy  { background: var(--blue-bg); color: var(--blue); }
+
+  /* Optional Table View */
+  .table-card { overflow: hidden; }
+  .table-scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th {
+    text-align: left; font-size: 11.5px; font-weight: 600; color: var(--subtle);
+    padding: 13px 16px; border-bottom: 1px solid var(--line); white-space: nowrap;
+  }
+  td { padding: 13px 16px; border-bottom: 1px solid rgba(15, 23, 42, 0.045); white-space: nowrap; color: var(--ink-2); }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover td { background: rgba(15, 23, 42, 0.018); }
+  th.r, td.r { text-align: right; }
+  .tbl-pill { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; }
+  .tbl-pill.hold { background: var(--green-bg); color: var(--green); }
+  .tbl-pill.warn { background: var(--amber-bg); color: var(--amber); }
+  .tbl-pill.flat { background: #f1f5f9; color: #475569; }
+  .tbl-pill.buy  { background: var(--blue-bg); color: var(--blue); }
+  .tbl-pill.sell { background: var(--red-bg); color: var(--red); }
+
+  /* Bottom 2-Column Bento */
+  .bottom-grid { display: grid; grid-template-columns: 1.05fr 1fr; gap: 16px; }
+  @media (max-width: 960px) { .bottom-grid { grid-template-columns: 1fr; } }
+
+  .panel { padding: 22px 24px; display: flex; flex-direction: column; gap: 14px; }
+  @media (max-width: 640px) { .panel { padding: 18px; } }
+  .panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+  .panel-title { font-size: 15.5px; font-weight: 700; color: var(--ink); }
+  .panel-meta { font-size: 12px; color: var(--muted); }
+
+  .chart-wrap { min-height: 215px; display: flex; align-items: center; justify-content: center; }
+  .chart-wrap svg { width: 100%; height: auto; display: block; }
+
+  .day-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .day-chip {
+    cursor: pointer; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.8);
+    color: var(--muted); padding: 5px 11px; border-radius: 999px;
+    font-family: var(--mono); font-size: 11.5px; font-weight: 600; transition: all 0.14s ease;
+  }
+  .day-chip:hover { border-color: rgba(15, 23, 42, 0.25); color: var(--ink); }
+  .day-chip.active { background: #0f172a; color: #fff; border-color: #0f172a; }
+
+  .code-viewer {
+    background: rgba(248, 250, 252, 0.9); border: 1px solid var(--line);
+    border-radius: 16px; padding: 14px 16px;
+    font-family: var(--mono); font-size: 12px; line-height: 1.7; color: var(--ink-2);
+    white-space: pre-wrap; word-break: break-word; max-height: 310px; overflow-y: auto;
+  }
+  .empty-state {
+    padding: 40px 16px; text-align: center; color: var(--subtle); font-size: 13px;
+    background: rgba(248, 250, 252, 0.7); border-radius: 16px; border: 1px dashed rgba(15, 23, 42, 0.1);
+  }
+
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.28); border-radius: 99px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <!-- Header -->
+  <header class="topbar">
+    <div>
+      <div class="pill-row">
+        <span class="status-pill" id="modePill"><span class="dot"></span><span id="modeText">连接中...</span></span>
+        <span class="status-pill muted" id="emailPill">静默网页模式</span>
+      </div>
+      <h1 class="page-title">我的量化组合</h1>
+      <div class="page-sub" id="subLine">正在连接本机 V3.6 实盘监控引擎…</div>
+    </div>
+    <button class="sync-btn" id="refreshBtn" onclick="loadData(true)">↻ 同步币安现价</button>
+  </header>
+
+  <div class="err-banner" id="errBanner"></div>
+
+  <!-- Hero Bento -->
+  <section class="hero-grid">
+    <div class="glass-card hero-main">
+      <div>
+        <div class="hero-label">
+          <span>统一现金池净值</span>
+          <span class="num" id="realBalTag" style="color:var(--subtle);font-weight:500">币安现货 --</span>
+        </div>
+        <div class="hero-eq num" id="kpiEq">--</div>
+        <div class="hero-badges">
+          <span class="ret-pill num" id="kpiRetPill">+0.00% 累计</span>
+          <span class="meta-chip" id="kpiInitSub">初始本金 --</span>
+        </div>
+      </div>
+
+      <div class="hero-stats">
+        <div>
+          <div class="stat-k">当前持仓</div>
+          <div class="stat-v num" id="kpiHold">--</div>
+          <div class="stat-s" id="kpiPosPct">仓位 0.0%</div>
+          <div class="mini-track"><div class="mini-fill" id="posBar" style="width:0%"></div></div>
+        </div>
+        <div>
+          <div class="stat-k">当前回撤</div>
+          <div class="stat-v num pos" id="kpiDd">0.0%</div>
+          <div class="stat-s" id="ddLimitTag">熔断线 -35%</div>
+        </div>
+        <div>
+          <div class="stat-k">池内现金</div>
+          <div class="stat-v num" id="kpiCash">--</div>
+          <div class="stat-s" id="capLimitTag">单笔封顶 --</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="hero-dark">
+      <div class="hd-top">
+        <span>自动巡检计划</span>
+        <span class="hd-badge">只读监控</span>
+      </div>
+      <div>
+        <div class="hd-main num">08:10 每日</div>
+        <div class="hd-sub" id="schedSub">固定专属白名单通道 · 自动收盘扫描</div>
+      </div>
+      <div class="hd-foot">
+        <span id="topRankInfo">相对强度最高：<strong>--</strong></span>
+        <span class="num" id="lastDayTag">--</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5-Asset Radar -->
+  <section>
+    <div class="sec-bar">
+      <div>
+        <div class="sec-title">5 标的实时触发雷达</div>
+        <div class="sec-sub" id="snapMeta">MA200 趋势过滤 · 3×ATR 反弹入场 · 4×ATR 锁定止损</div>
+      </div>
+      <div class="seg" id="viewSeg">
+        <button class="active" data-view="cards" onclick="setRadarView('cards')">卡片视图</button>
+        <button data-view="table" onclick="setRadarView('table')">明细表格</button>
+      </div>
+    </div>
+
+    <div id="coinCards" class="coin-grid"></div>
+    <div id="coinTableCard" class="glass-card table-card" style="display:none">
+      <div class="table-scroll" id="coinTableWrap"></div>
+    </div>
+  </section>
+
+  <!-- Bottom Bento: Equity Curve & Archive -->
+  <section class="bottom-grid">
+    <div class="glass-card panel">
+      <div class="panel-head">
+        <div class="panel-title">账户净值走势</div>
+        <div class="panel-meta num" id="eqMeta">--</div>
+      </div>
+      <div class="chart-wrap" id="chartBox"></div>
+    </div>
+
+    <div class="glass-card panel">
+      <div class="panel-head">
+        <div class="seg" id="archSeg">
+          <button class="active" data-tab="reports" onclick="switchTab('reports')">每日报告</button>
+          <button data-tab="trades" onclick="switchTab('trades')">成交记录</button>
+          <button data-tab="logs" onclick="switchTab('logs')">运行日志</button>
+        </div>
+        <div class="panel-meta" id="tabMeta">历史归档</div>
+      </div>
+
+      <div id="pane-reports" style="display:flex;flex-direction:column;gap:10px">
+        <div class="day-chips" id="reportDays"></div>
+        <div class="code-viewer" id="reportContent">读取报告中…</div>
+      </div>
+      <div id="pane-trades" style="display:none">
+        <div class="table-scroll" id="tradeWrap"></div>
+      </div>
+      <div id="pane-logs" style="display:none">
+        <div class="code-viewer" id="logBox">暂无运行日志</div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+const NAMES = {
+  BTCUSDT: '比特币', ETHUSDT: '以太坊', BNBUSDT: '币安币',
+  SOLUSDT: 'Solana', ZECUSDT: '大零币', SOXLBUSDT: '3x做多半导体'
+};
+const EMAIL_TEXT = {
+  off: '静默网页模式（邮件已关）',
+  trades_only: '仅成交邮件提醒',
+  always: '每日邮件已开启'
+};
+
+let currentData = null;
+let radarView = 'cards';
+
+function fmtPx(x) {
+  if (x == null || isNaN(x)) return '--';
+  const n = Number(x);
+  if (n >= 100) return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (n >= 1) return n.toFixed(2);
+  return n.toFixed(4);
+}
+function fmtPct(x, sign = true, digits = 1) {
+  if (x == null || isNaN(x)) return '--';
+  const v = (x * 100).toFixed(digits) + '%';
+  return (sign && x > 0) ? '+' + v : v;
+}
+
+function sparkSVG(arr, isUp, id) {
+  const ptsArr = (arr && arr.length >= 2) ? arr : [1, 1];
+  const w = 160, h = 34, pad = 3;
+  const lo = Math.min(...ptsArr), hi = Math.max(...ptsArr), span = (hi - lo) || 1;
+  const coords = ptsArr.map((v, i) => [
+    (i / (ptsArr.length - 1)) * w,
+    h - pad - ((v - lo) / span) * (h - pad * 2)
+  ]);
+  const line = coords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  const area = `0,${h} ${line} ${w},${h}`;
+  const color = isUp ? '#10b981' : '#f43f5e';
+  const last = coords[coords.length - 1];
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+    <defs>
+      <linearGradient id="sp_${id}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${color}" stop-opacity="0.24"/>
+        <stop offset="100%" stop-color="${color}" stop-opacity="0"/>
+      </linearGradient>
+    </defs>
+    <polygon points="${area}" fill="url(#sp_${id})"/>
+    <polyline fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="${line}"/>
+    <circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="2.8" fill="${color}"/>
+  </svg>`;
+}
+
+function setRadarView(mode) {
+  radarView = mode;
+  document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('active', b.dataset.view === mode));
+  document.getElementById('coinCards').style.display = mode === 'cards' ? 'grid' : 'none';
+  document.getElementById('coinTableCard').style.display = mode === 'table' ? 'block' : 'none';
+}
+
+function switchTab(name) {
+  document.querySelectorAll('#archSeg button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  document.getElementById('pane-reports').style.display = name === 'reports' ? 'flex' : 'none';
+  document.getElementById('pane-trades').style.display = name === 'trades' ? 'block' : 'none';
+  document.getElementById('pane-logs').style.display = name === 'logs' ? 'block' : 'none';
+  const metaMap = { reports: '每日策略归档', trades: '真实订单流水', logs: '定时巡检日志' };
+  document.getElementById('tabMeta').textContent = metaMap[name] || '';
+}
+
+async function loadData(refresh = false) {
+  const btn = document.getElementById('refreshBtn');
+  const err = document.getElementById('errBanner');
+  err.style.display = 'none';
+  btn.disabled = true;
+  btn.textContent = refresh ? '正在同步币安行情…' : '正在加载…';
+  try {
+    const res = await fetch(refresh ? '/api/refresh' : '/api/dashboard', { cache: 'no-store' });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || ('HTTP ' + res.status));
+    currentData = data;
+    render(data);
+  } catch (e) {
+    err.textContent = '连接失败：' + e.message;
+    err.style.display = 'block';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '↻ 同步币安现价';
+  }
+}
+
+function render(d) {
+  const snap = d.snapshot || { coins: [], sources: [] };
+  const mp = document.getElementById('modePill');
+  mp.className = 'status-pill ' + (d.is_live ? '' : 'paper');
+  document.getElementById('modeText').textContent = (d.is_live ? '实盘自动运行' : '模拟盘运行') + ' · V3.6';
+  document.getElementById('emailPill').textContent = EMAIL_TEXT[d.email_mode] || ('邮件: ' + d.email_mode);
+  document.getElementById('subLine').textContent =
+    `${d.version} · 已收盘日线 ${snap.latest_bar_day || '--'} · 刷新于 ${snap.fetched_at || '--'}`;
+
+  // Hero Equity
+  const eqParts = Number(d.total_equity || 0).toFixed(2).split('.');
+  document.getElementById('kpiEq').innerHTML =
+    `$${Number(eqParts[0]).toLocaleString('en-US')}<span class="dec">.${eqParts[1]}</span><span class="unit">USDT</span>`;
+  document.getElementById('realBalTag').textContent =
+    snap.real_exchange_usdt != null ? `· 币安现货实余 ${snap.real_exchange_usdt.toFixed(2)} U` : '· 离线估算';
+
+  const retPill = document.getElementById('kpiRetPill');
+  retPill.textContent = `${fmtPct(d.total_return, true, 2)} 累计`;
+  retPill.className = 'ret-pill num' + (d.total_return < 0 ? ' neg' : '');
+  document.getElementById('kpiInitSub').textContent =
+    `初始 ${d.initial_capital.toFixed(0)} U · 历史峰值 ${d.peak_equity.toFixed(2)} U`;
+
+  const posPct = d.total_equity > 0 ? (d.position_usdt / d.total_equity) * 100 : 0;
+  document.getElementById('kpiHold').textContent = `${d.holding_count} / ${d.total_symbols}`;
+  document.getElementById('kpiPosPct').textContent = `持仓 ${d.position_usdt.toFixed(1)} U (${posPct.toFixed(0)}%)`;
+  document.getElementById('posBar').style.width = Math.min(100, posPct).toFixed(1) + '%';
+
+  const ddEl = document.getElementById('kpiDd');
+  ddEl.textContent = fmtPct(d.drawdown, false, 1);
+  ddEl.className = 'stat-v num ' + (d.drawdown <= -0.25 ? 'neg' : (d.drawdown < -0.1 ? 'warn' : 'pos'));
+  document.getElementById('ddLimitTag').textContent = `熔断保护 -${(d.max_drawdown_limit * 100).toFixed(0)}%`;
+
+  document.getElementById('kpiCash').textContent = `${d.cash_usdt.toFixed(0)} U`;
+  document.getElementById('capLimitTag').textContent = `单笔封顶 ${d.max_single_order.toFixed(0)} U`;
+
+  // Dark Schedule Card
+  const sortedByRank = [...(snap.coins || [])].sort((a, b) => (b.rank || 0) - (a.rank || 0));
+  const topCoin = sortedByRank[0];
+  document.getElementById('topRankInfo').innerHTML = topCoin
+    ? `强度居首：<strong>${topCoin.symbol.replace('USDT','')} ${topCoin.multiplier.toFixed(2)}×</strong>`
+    : '强度居首：<strong>--</strong>';
+  document.getElementById('lastDayTag').textContent = `已处理至 ${d.last_processed_day || '--'}`;
+  document.getElementById('snapMeta').textContent =
+    `数据源: ${(snap.sources || []).join(', ')} · 统一现金池 + 60日协方差 40% 波动上限`;
+
+  // Coin Cards
+  const coins = snap.coins || [];
+  document.getElementById('coinCards').innerHTML = coins.map((c, idx) => {
+    const shortSym = c.symbol.replace('USDT', '');
+    const sp = c.spark || [c.close, c.spot];
+    const isUp = (c.chg_7d != null) ? c.chg_7d >= 0 : (sp[sp.length - 1] >= sp[0]);
+    const chgVal = c.chg_7d != null ? c.chg_7d : (c.chg_1d || 0);
+    const chgLabel = c.chg_7d != null ? `7日 ${fmtPct(chgVal, true, 1)}` : fmtPct(chgVal, true, 1);
+    let footCls = 'flat', footTxt = '空仓观望 · 等站上 MA200';
+    if (c.qty > 0) {
+      footCls = 'hold';
+      footTxt = `持仓中 · 锁止损 $${fmtPx(c.locked_stop)}`;
+    } else if (c.vol_blocked) {
+      footCls = 'warn';
+      footTxt = `高波保护 · 3×ATR ${fmtPct(c.stop_width, false, 0)}`;
+    } else if (c.action === 'BUY') {
+      footCls = 'buy';
+      footTxt = '触发买入信号';
+    } else if (c.reason) {
+      footTxt = c.reason.length > 16 ? c.reason.slice(0, 16) + '…' : c.reason;
+    }
+
+    return `<div class="coin-card ${c.qty > 0 ? 'holding' : ''}">
+      <div class="cc-head">
+        <div>
+          <div class="cc-sym">${shortSym}</div>
+          <div class="cc-name">${NAMES[c.symbol] || c.symbol}</div>
+        </div>
+        <span class="mult-chip num ${c.multiplier >= 1.1 ? 'strong' : ''}">${c.multiplier.toFixed(2)}×</span>
+      </div>
+
+      <div>
+        <div class="cc-price-row">
+          <div class="cc-price num">$${fmtPx(c.spot)}</div>
+          <span class="cc-chg num ${isUp ? 'pos' : 'neg'}">${chgLabel}</span>
+        </div>
+        <div class="spark-wrap">${sparkSVG(sp, isUp, idx)}</div>
+      </div>
+
+      <div class="cc-kv">
+        <div class="kv-row">
+          <span class="kv-k">距 MA200</span>
+          <span class="kv-v num ${c.ma_gap >= 0 ? 'pos' : 'neg'}">${fmtPct(c.ma_gap, true, 1)}</span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-k">${c.qty > 0 ? '锁定止损' : '买入触发价'}</span>
+          <span class="kv-v num">${c.qty > 0 ? '$' + fmtPx(c.locked_stop) : '$' + fmtPx(c.buy_trigger)}</span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-k">${c.qty > 0 ? '持仓市值' : '还需反弹'}</span>
+          <span class="kv-v num ${c.qty > 0 ? 'pos' : ''}">${c.qty > 0 ? '$' + Number(c.position_usdt || 0).toFixed(1) : fmtPct(c.need_pct, true, 0)}</span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-k">3×ATR 止损宽</span>
+          <span class="kv-v num ${c.vol_blocked ? 'warn' : ''}">${fmtPct(c.stop_width, false, 1)}</span>
+        </div>
+      </div>
+
+      <div class="cc-foot ${footCls}" title="${c.reason || ''}">${footTxt}</div>
+    </div>`;
+  }).join('');
+
+  // Coin Table (Toggleable)
+  document.getElementById('coinTableWrap').innerHTML = `<table>
+    <thead><tr>
+      <th>标的</th><th class="r">实时现价</th><th class="r">7日趋势</th>
+      <th class="r">MA200 偏离</th><th class="r">买入触发价 (还需)</th>
+      <th class="r">强度倍率</th><th class="r">3×ATR 宽</th><th>状态</th>
+    </tr></thead>
+    <tbody>${coins.map((c, idx) => {
+      const sp = c.spark || [c.close, c.spot];
+      const isUp = (c.chg_7d != null) ? c.chg_7d >= 0 : (sp[sp.length - 1] >= sp[0]);
+      const stPill = c.qty > 0
+        ? `<span class="tbl-pill hold">持仓 ${Number(c.qty).toPrecision(4)} · 止损 $${fmtPx(c.locked_stop)}</span>`
+        : (c.vol_blocked
+          ? `<span class="tbl-pill warn">高波保护</span>`
+          : `<span class="tbl-pill flat">空仓观望</span>`);
+      return `<tr>
+        <td><b>${c.symbol.replace('USDT','')}</b> <span style="color:var(--subtle);font-size:12px">${NAMES[c.symbol] || ''}</span></td>
+        <td class="r num"><b>$${fmtPx(c.spot)}</b></td>
+        <td class="r"><div style="width:74px;height:22px;display:inline-block;vertical-align:middle">${sparkSVG(sp, isUp, 't'+idx)}</div></td>
+        <td class="r num" style="color:${c.ma_gap >= 0 ? 'var(--green)' : 'var(--red)'};font-weight:600">${fmtPct(c.ma_gap, true, 1)} <span style="color:var(--subtle);font-weight:400">($${fmtPx(c.ma200)})</span></td>
+        <td class="r num">${c.qty > 0 ? '<span style="color:var(--green)">已持仓</span>' : '$' + fmtPx(c.buy_trigger) + ' <span style="color:var(--subtle)">(' + fmtPct(c.need_pct, true, 0) + ')</span>'}</td>
+        <td class="r num">${c.rank.toFixed(2)} · <b>${c.multiplier.toFixed(2)}×</b></td>
+        <td class="r num" style="color:${c.vol_blocked ? 'var(--amber)' : 'inherit'};font-weight:${c.vol_blocked ? 700 : 400}">${fmtPct(c.stop_width, false, 1)}</td>
+        <td>${stPill}</td>
+      </tr>`;
+    }).join('')}</tbody>
+  </table>`;
+
+  renderChart(d.equity_history || [], d.initial_capital, d.total_equity);
+  renderReports(d.reports || [], d.report_contents || {});
+  renderTrades(d.trades || []);
+  document.getElementById('logBox').textContent = d.log_tail || '暂无定时巡检日志';
+}
+
+function renderChart(rows, initCap, curEq) {
+  const box = document.getElementById('chartBox');
+  const pts = rows.map(r => ({ day: r.day, eq: parseFloat(r.equity_usdt) })).filter(p => !isNaN(p.eq));
+  if (!pts.length) pts.push({ day: '今日', eq: curEq });
+  document.getElementById('eqMeta').textContent = `已记录 ${pts.length} 个交易日`;
+
+  const W = 540, H = 200, pL = 50, pR = 18, pT = 18, pB = 30;
+  const vals = pts.map(p => p.eq).concat([initCap]);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (hi - lo < initCap * 0.02) { lo = initCap * 0.96; hi = initCap * 1.04; }
+  const xAt = i => pts.length === 1 ? (pL + W - pR) / 2 : pL + (i / (pts.length - 1)) * (W - pL - pR);
+  const yAt = v => pT + (1 - (v - lo) / (hi - lo)) * (H - pT - pB);
+  const yBase = yAt(initCap);
+  const isGain = pts[pts.length - 1].eq >= initCap;
+  const stroke = isGain ? '#10b981' : '#f43f5e';
+  const poly = pts.map((p, i) => `${xAt(i).toFixed(1)},${yAt(p.eq).toFixed(1)}`).join(' ');
+  const area = pts.length > 1
+    ? `${xAt(0).toFixed(1)},${H - pB} ${poly} ${xAt(pts.length - 1).toFixed(1)},${H - pB}`
+    : '';
+  const dots = pts.map((p, i) => `
+    <circle cx="${xAt(i).toFixed(1)}" cy="${yAt(p.eq).toFixed(1)}" r="${pts.length === 1 ? 5.5 : 3.8}" fill="#fff" stroke="${stroke}" stroke-width="2.4">
+      <title>${p.day}: ${p.eq.toFixed(2)} USDT</title>
+    </circle>`).join('');
+
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">
+    <defs>
+      <linearGradient id="eqGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${stroke}" stop-opacity="0.22"/>
+        <stop offset="100%" stop-color="${stroke}" stop-opacity="0"/>
+      </linearGradient>
+    </defs>
+    <line x1="${pL}" y1="${pT}" x2="${W - pR}" y2="${pT}" stroke="rgba(15,23,42,0.06)"/>
+    <line x1="${pL}" y1="${yBase.toFixed(1)}" x2="${W - pR}" y2="${yBase.toFixed(1)}" stroke="rgba(15,23,42,0.18)" stroke-dasharray="4 4"/>
+    <line x1="${pL}" y1="${H - pB}" x2="${W - pR}" y2="${H - pB}" stroke="rgba(15,23,42,0.06)"/>
+    <text x="${pL - 8}" y="${pT + 4}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${hi.toFixed(0)}</text>
+    <text x="${pL - 8}" y="${(yBase + 4).toFixed(1)}" text-anchor="end" fill="#64748b" font-size="11" font-family="ui-monospace,monospace">${initCap.toFixed(0)}</text>
+    <text x="${pL - 8}" y="${H - pB + 4}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${lo.toFixed(0)}</text>
+    ${area ? `<polygon points="${area}" fill="url(#eqGrad)"/>` : ''}
+    ${pts.length > 1 ? `<polyline fill="none" stroke="${stroke}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" points="${poly}"/>` : ''}
+    ${dots}
+    <text x="${pL}" y="${H - 8}" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${pts[0].day}</text>
+    <text x="${W - pR}" y="${H - 8}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${pts[pts.length - 1].day}</text>
+  </svg>`;
+}
+
+function renderReports(days, rcMap) {
+  const wrap = document.getElementById('reportDays');
+  const box = document.getElementById('reportContent');
+  if (!days.length) {
+    wrap.innerHTML = '';
+    box.textContent = '暂无每日报告';
+    return;
+  }
+  wrap.innerHTML = days.slice(0, 14).map((dy, i) =>
+    `<button class="day-chip ${i === 0 ? 'active' : ''}" data-day="${dy}">${dy}</button>`
+  ).join('');
+  openReport(days[0], rcMap);
+  wrap.onclick = e => {
+    const b = e.target.closest('button[data-day]');
+    if (!b) return;
+    wrap.querySelectorAll('.day-chip').forEach(x => x.classList.toggle('active', x === b));
+    openReport(b.dataset.day, rcMap);
+  };
+}
+
+async function openReport(day, rcMap) {
+  const box = document.getElementById('reportContent');
+  if (rcMap && rcMap[day]) {
+    box.textContent = rcMap[day];
+    return;
+  }
+  box.textContent = '读取报告中…';
+  try {
+    const res = await fetch('/api/report?day=' + encodeURIComponent(day), { cache: 'no-store' });
+    const data = await res.json();
+    box.textContent = data.content || data.error || '读取失败';
+  } catch (e) {
+    box.textContent = '读取失败：' + e.message;
+  }
+}
+
+function renderTrades(trades) {
+  const wrap = document.getElementById('tradeWrap');
+  if (!trades.length) {
+    wrap.innerHTML = '<div class="empty-state">目前 5 标的均在 200 日均线下方，策略严格空仓守候，尚未产生实盘成交。</div>';
+    return;
+  }
+  wrap.innerHTML = `<table>
+    <thead><tr>
+      <th>日期</th><th>标的</th><th>方向</th><th class="r">成交价</th><th class="r">金额(U)</th><th class="r">盈亏(U)</th>
+    </tr></thead>
+    <tbody>${trades.map(t => {
+      const isBuy = (t.side || '').includes('BUY');
+      const pnl = parseFloat(t.pnl_usdt || 0);
+      return `<tr>
+        <td class="num">${t.day}</td>
+        <td><b>${(t.symbol || '').replace('USDT', '')}</b></td>
+        <td><span class="tbl-pill ${isBuy ? 'buy' : 'sell'}">${t.side}</span></td>
+        <td class="r num">$${fmtPx(parseFloat(t.price))}</td>
+        <td class="r num">${parseFloat(t.usdt).toFixed(2)}</td>
+        <td class="r num" style="color:${isBuy ? 'var(--subtle)' : (pnl >= 0 ? 'var(--green)' : 'var(--red)')};font-weight:600">${isBuy ? '—' : (pnl >= 0 ? '+' : '') + pnl.toFixed(2)}</td>
+      </tr>`;
+    }).join('')}</tbody>
+  </table>`;
+}
+
+loadData(false);
+</script>
+</body>
+</html>
