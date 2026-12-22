@@ -6,7 +6,7 @@ from pathlib import Path
 BOT_DIR = Path(__file__).resolve().parent
 
 
-def load_dotenv(path=None):
+def load_dotenv(path=None, override=False):
     env_path = path or (BOT_DIR / '.env')
     if not env_path.exists():
         return
@@ -16,7 +16,10 @@ def load_dotenv(path=None):
             continue
         k, v = line.split('=', 1)
         k, v = k.strip(), v.strip().strip('"').strip("'")
-        os.environ.setdefault(k, v)
+        if override:
+            os.environ[k] = v
+        else:
+            os.environ.setdefault(k, v)
 
 
 def _bool(name, default=False):
@@ -52,6 +55,9 @@ class Config:
     est_one_way_fee: float = 0.0015  # 估算单边 0.10% 手续费 + 0.05% 滑点
 
     # 运行与风控开关
+    strategy_version: str = 'V3.7.1'
+    max_slots: int = 4
+    corr_cap: float = 0.0  # <= 0 表示关闭硬相关性去重，仅由多周期协方差 40% 波动上限柔性控仓
     live_trading: bool = False
     live_confirm: str = 'NO'
     binance_testnet: bool = False
@@ -89,12 +95,17 @@ class Config:
         return 'https://testnet.binance.vision' if self.binance_testnet else 'https://api.binance.com'
 
     @classmethod
-    def from_env(cls):
-        load_dotenv()
+    def from_env(cls, reload_env: bool = False):
+        load_dotenv(override=reload_env)
         raw_syms = os.environ.get('SYMBOLS', '').strip()
         syms = tuple(s.strip().upper() for s in raw_syms.split(',') if s.strip()) if raw_syms else DEFAULT_SYMBOLS
+        raw_corr = os.environ.get('CORR_CAP', '').strip().lower()
+        corr_cap = 0.0 if raw_corr in ('', '0', '0.0', 'off', 'none', 'false') else float(raw_corr)
         return cls(
             symbols=syms,
+            strategy_version=os.environ.get('STRATEGY_VERSION', 'V3.7.1').strip().upper() or 'V3.7.1',
+            max_slots=int(_float('MAX_SLOTS', 4)),
+            corr_cap=corr_cap,
             live_trading=_bool('LIVE_TRADING', False),
             live_confirm=os.environ.get('LIVE_CONFIRM', 'NO').strip(),
             binance_testnet=_bool('BINANCE_TESTNET', False),

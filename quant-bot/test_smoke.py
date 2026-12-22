@@ -1,4 +1,4 @@
-"""Zero-data-dependency smoke tests for V3.6 quant engine & safety locks."""
+"""Zero-data-dependency smoke tests for V3.7.1 quant engine & safety locks."""
 from datetime import date, timedelta
 from pathlib import Path
 import sys
@@ -10,6 +10,7 @@ from binance_client import round_step_down
 from config import Config
 from strategy_v31 import SleeveState, evaluate_sleeve
 from strategy_v36 import CoinState, PortfolioState, decide, paper_execute, strength_at
+from strategy_v37 import decide_v37, multi_cov_at
 
 
 class TestSmoke(unittest.TestCase):
@@ -56,6 +57,24 @@ class TestSmoke(unittest.TestCase):
         fills, _ = paper_execute(st, sells, buys, {'A': 120.0, 'B': 95.0}, 0.0015, day)
         self.assertEqual(len(fills), 1)
         self.assertGreater(st.coins['A'].qty, 0.0)
+
+    def test_v371_plan_c_slots_and_multi_cov(self):
+        d0 = date(2026, 1, 1)
+        days = [(d0 + timedelta(days=i)).isoformat() for i in range(130)]
+        series = {
+            s: [(d, 100.0 * (1.0 + 0.01 * (((i + idx) % 5) - 2))) for i, d in enumerate(days)]
+            for idx, s in enumerate(['A', 'B', 'C', 'D', 'E', 'F'])
+        }
+        cov = multi_cov_at(series, days[-1])
+        self.assertEqual(len(cov), 6)
+        syms = ['A', 'B', 'C', 'D', 'E', 'F']
+        st = PortfolioState(cash=10000.0, coins={s: CoinState(ref=100.0) for s in syms})
+        mkt = {s: (120.0, 105.0, 4.0) for s in syms}
+        ranks = {'A': 0.9, 'B': 0.8, 'C': 0.7, 'D': 0.6, 'E': 0.5, 'F': 0.4}
+        _, sells, buys, views, _ = decide_v37(st, mkt, ranks, cov, syms, fee=0.0015, max_slots=4, corr_cap=0.0)
+        self.assertEqual(sells, [])
+        self.assertEqual([b[0] for b in buys], ['A', 'B', 'C', 'D'])
+        self.assertEqual(views['E'].action, 'SKIP')
 
 
 if __name__ == '__main__':

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<title>我的量化组合 · V3.6 实盘监控</title>
+<title>我的量化组合 · 实盘监控</title>
 <style>
   :root {
     --bg-a: #eaf2f8;
@@ -191,9 +191,8 @@
     box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
   }
 
-  /* 5-Coin Apple Card Grid */
-  .coin-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
-  @media (max-width: 1120px) { .coin-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  /* 6-Coin Apple Card Grid (3x2 balanced on desktop) */
+  .coin-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
   @media (max-width: 720px) { .coin-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } }
   @media (max-width: 460px) { .coin-grid { grid-template-columns: 1fr; } }
 
@@ -298,6 +297,51 @@
     padding: 40px 16px; text-align: center; color: var(--subtle); font-size: 13px;
     background: rgba(248, 250, 252, 0.7); border-radius: 16px; border: 1px dashed rgba(15, 23, 42, 0.1);
   }
+  .bt-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .bt-inp {
+    flex: 1; min-width: 220px; padding: 11px 16px; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--glass-strong); color: var(--ink);
+    font-family: var(--sans); font-size: 13.5px; outline: none;
+  }
+  .bt-inp:focus { border-color: var(--green-bright); box-shadow: 0 0 0 3px rgba(16,185,129,0.16); }
+  .bt-presets { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .bt-preset {
+    cursor: pointer; padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    border: 1px solid var(--line); background: var(--glass-strong); color: var(--ink-2);
+  }
+  .bt-preset:hover { border-color: var(--green-bright); color: var(--green); }
+  .bt-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+  .bt-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px; background: #f1f5f9; color: var(--ink-2); font-size: 12px; font-weight: 600; }
+  .bt-chip em { font-style: normal; font-size: 11px; color: var(--subtle); font-weight: 500; }
+  .bt-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+  .bt-kpi { background: rgba(248, 250, 252, 0.9); border: 1px solid var(--line); border-radius: 16px; padding: 13px 15px; }
+  .bt-kpi .k { font-size: 11.5px; color: var(--subtle); }
+  .bt-kpi .v { font-size: 20px; font-weight: 800; margin-top: 4px; color: var(--ink); }
+  .bt-kpi .s { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .bt-err { padding: 11px 14px; border-radius: 14px; background: var(--red-bg); color: var(--red); font-size: 12.5px; font-weight: 600; }
+  .bt-lg { display: flex; gap: 14px; font-size: 12px; color: var(--muted); align-items: center; }
+  .bt-lg i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+  .sig-wrap { display: flex; flex-direction: column; gap: 10px; }
+  .sig-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); gap: 10px; }
+  .sig-card { background: var(--glass-strong); border: 1px solid var(--line); border-radius: 18px; padding: 15px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .sig-card.buy { border-color: rgba(2, 132, 199, 0.45); box-shadow: 0 6px 20px rgba(2, 132, 199, 0.1); }
+  .sig-card.sell { border-color: rgba(225, 29, 72, 0.45); box-shadow: 0 6px 20px rgba(225, 29, 72, 0.1); }
+  .sig-card.hold { border-color: rgba(16, 185, 129, 0.45); box-shadow: 0 6px 20px rgba(16, 185, 129, 0.09); }
+  .sig-card.warn { border-color: rgba(180, 83, 9, 0.35); }
+  .sig-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .sig-badge { padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+  .sig-badge.buy { background: var(--blue-bg); color: var(--blue); }
+  .sig-badge.sell { background: var(--red-bg); color: var(--red); }
+  .sig-badge.hold { background: var(--green-bg); color: var(--green); }
+  .sig-badge.warn { background: var(--amber-bg); color: var(--amber); }
+  .sig-badge.flat { background: #f1f5f9; color: #475569; }
+  .sig-hl { font-size: 13.5px; font-weight: 700; color: var(--ink); line-height: 1.45; }
+  .sig-kvs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 10px 12px; border-radius: 12px; background: rgba(248, 250, 252, 0.9); border: 1px solid var(--line); }
+  .sig-kv { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; }
+  .sig-kv span { color: var(--subtle); }
+  .sig-kv b { font-size: 13px; color: var(--ink); }
+  .sig-dtl { font-size: 12px; color: var(--muted); line-height: 1.6; }
+  .sig-note { font-size: 11.5px; color: var(--ink-2); background: rgba(248, 250, 252, 0.9); padding: 7px 10px; border-radius: 10px; line-height: 1.55; }
 
   ::-webkit-scrollbar { width: 6px; height: 6px; }
   ::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.28); border-radius: 99px; }
@@ -312,8 +356,8 @@
         <span class="status-pill" id="modePill"><span class="dot"></span><span id="modeText">连接中...</span></span>
         <span class="status-pill muted" id="emailPill">静默网页模式</span>
       </div>
-      <h1 class="page-title">我的量化组合</h1>
-      <div class="page-sub" id="subLine">正在连接本机 V3.6 实盘监控引擎…</div>
+      <h1 class="page-title" id="pageTitle">我的量化组合</h1>
+      <div class="page-sub" id="subLine">正在连接本机量化实盘监控引擎…</div>
     </div>
     <button class="sync-btn" id="refreshBtn" onclick="loadData(true)">↻ 同步币安现价</button>
   </header>
@@ -375,7 +419,7 @@
   <section>
     <div class="sec-bar">
       <div>
-        <div class="sec-title">5 标的实时触发雷达</div>
+        <div class="sec-title" id="radarTitle">实盘标的实时触发雷达</div>
         <div class="sec-sub" id="snapMeta">MA200 趋势过滤 · 3×ATR 反弹入场 · 4×ATR 锁定止损</div>
       </div>
       <div class="seg" id="viewSeg">
@@ -387,6 +431,56 @@
     <div id="coinCards" class="coin-grid"></div>
     <div id="coinTableCard" class="glass-card table-card" style="display:none">
       <div class="table-scroll" id="coinTableWrap"></div>
+    </div>
+  </section>
+
+  <!-- Any Stock / Crypto Live Signal + 1/2/3/5Y Rolling Backtest Lab -->
+  <section class="glass-card panel" id="btSection">
+    <div class="panel-head">
+      <div>
+        <div class="panel-title" id="btTitle">任意股票 / 加密货币 · 当前操作建议 &amp; 近 1/2/3/5 年滚动回测</div>
+        <div class="sec-sub">输入任意中文名或代码，即时查看当前算法操作（买入 / 卖出 / 持有 / 观望）与近 1~5 年单标的/组合回测</div>
+      </div>
+      <span class="status-pill muted" id="btRollBadge" style="box-shadow:none">自动同步策略版本 · 每日滚动 · 单边 0.15%</span>
+    </div>
+    <div class="bt-bar">
+      <input id="btInp" class="bt-inp" placeholder="输入任意中文名或代码，支持多个组合（如：英伟达 / 美光 / ZEC, 耐克 / 寒武纪）" value="英伟达" />
+      <button id="btRun" class="sync-btn" onclick="runBacktest(null, false)">查询操作与回测</button>
+      <button id="btForce" class="bt-preset" style="padding:10px 14px" onclick="runBacktest(null, true)" title="跳过当日缓存强制拉取最新日K线">↻ 强刷最新</button>
+    </div>
+    <div class="bt-presets">
+      <span class="sec-sub">快捷组合：</span>
+      <button class="bt-preset" onclick="runBacktest('英伟达', false)">英伟达</button>
+      <button class="bt-preset" onclick="runBacktest('ZEC, 耐克', false)">ZEC + 耐克</button>
+      <button class="bt-preset" onclick="runBacktest('美光, 英伟达', false)">美光 + 英伟达</button>
+      <button class="bt-preset" id="activePoolBtn" onclick="runBacktest(this.dataset.btq || 'BTC, ETH, ZEC, PAXG, SOXL, EWY', false)">现役实盘池</button>
+      <button class="bt-preset" onclick="runBacktest('寒武纪, 宁德时代', false)">寒武纪 + 宁德时代</button>
+      <button class="bt-preset" onclick="runBacktest('黄金, QQQ, BTC', false)">黄金 + QQQ + BTC</button>
+    </div>
+    <div id="btErr" class="bt-err" style="display:none"></div>
+    <div id="btOut" style="display:none;flex-direction:column;gap:14px">
+      <div class="panel-head">
+        <div class="bt-chips" id="btChips"></div>
+        <div class="seg" id="btHorizons"></div>
+      </div>
+      <div id="btSignals" class="sig-wrap"></div>
+      <div id="btOverview"></div>
+      <div class="panel-head">
+        <div class="seg" id="btTabs"></div>
+        <div class="panel-meta num" id="btSpan">--</div>
+      </div>
+      <div class="bt-kpis" id="btKpis"></div>
+      <div style="background:rgba(248,250,252,0.9);border:1px solid var(--line);border-radius:16px;padding:14px">
+        <div class="panel-head" style="margin-bottom:8px">
+          <div class="sec-sub" id="btCurveTitle" style="font-weight:600;color:var(--ink-2)">净值双曲线（起点 1.00×）</div>
+          <div class="bt-lg">
+            <span><i style="background:#10b981"></i><span id="btStratLg">当前策略</span></span>
+            <span><i style="background:#64748b"></i>一直持有</span>
+          </div>
+        </div>
+        <div class="chart-wrap" id="btChart" style="min-height:175px"></div>
+      </div>
+      <div class="table-scroll" id="btTable"></div>
     </div>
   </section>
 
@@ -427,7 +521,8 @@
 <script>
 const NAMES = {
   BTCUSDT: '比特币', ETHUSDT: '以太坊', BNBUSDT: '币安币',
-  SOLUSDT: 'Solana', ZECUSDT: '大零币', SOXLBUSDT: '3x做多半导体'
+  SOLUSDT: 'Solana', ZECUSDT: '大零币', PAXGUSDT: '现货黄金',
+  SOXLBUSDT: '3x做多半导体', EWYBUSDT: '韩国大盘ETF'
 };
 const EMAIL_TEXT = {
   off: '静默网页模式（邮件已关）',
@@ -437,6 +532,31 @@ const EMAIL_TEXT = {
 
 let currentData = null;
 let radarView = 'cards';
+let activeStag = '';
+
+function fmtCurPx(x, cur) {
+  const pref = { USD: '$', CNY: '¥', HKD: 'HK$', KRW: '₩', EUR: '€', JPY: '¥', GBP: '£' }[(cur || 'USD').toUpperCase()] || '$';
+  return pref + fmtPx(x);
+}
+function syncStag(tag, dash) {
+  if (!tag) return;
+  activeStag = tag;
+  document.title = `我的量化组合 · ${tag} 实盘监控`;
+  const pt = document.getElementById('pageTitle');
+  if (pt) pt.textContent = `我的量化组合 · ${tag}`;
+  const btT = document.getElementById('btTitle');
+  if (btT) btT.textContent = `任意股票 / 加密货币 · ${tag} 操作建议 & 近 1/2/3/5 年滚动回测`;
+  const lg = document.getElementById('btStratLg');
+  if (lg) lg.textContent = `${tag} 策略`;
+  const ap = document.getElementById('activePoolBtn');
+  if (ap && dash && dash.snapshot && dash.snapshot.coins && dash.snapshot.coins.length) {
+    const syms = dash.snapshot.coins.map(c => c.symbol.replace(/USDT$/, '').replace(/B$/, ''));
+    ap.dataset.btq = syms.join(', ');
+    ap.textContent = `现役 ${tag} (${syms.length}标的)`;
+  } else if (ap && !ap.textContent.includes(tag)) {
+    ap.textContent = `现役 ${tag} 实盘池`;
+  }
+}
 
 function fmtPx(x) {
   if (x == null || isNaN(x)) return '--';
@@ -517,7 +637,11 @@ function render(d) {
   const snap = d.snapshot || { coins: [], sources: [] };
   const mp = document.getElementById('modePill');
   mp.className = 'status-pill ' + (d.is_live ? '' : 'paper');
-  document.getElementById('modeText').textContent = (d.is_live ? '实盘自动运行' : '模拟盘运行') + ' · V3.6';
+  const stag = d.strategy_tag || activeStag || '策略';
+  syncStag(stag, d);
+  const slots = d.max_slots || d.total_symbols;
+  document.getElementById('modeText').textContent = (d.is_live ? '实盘自动运行' : '模拟盘运行') + ' · ' + stag;
+  document.getElementById('radarTitle').textContent = `${d.total_symbols} 标的实时触发雷达（动态择优 · 最多持 ${slots} 仓）`;
   document.getElementById('emailPill').textContent = EMAIL_TEXT[d.email_mode] || ('邮件: ' + d.email_mode);
   document.getElementById('subLine').textContent =
     `${d.version} · 已收盘日线 ${snap.latest_bar_day || '--'} · 刷新于 ${snap.fetched_at || '--'}`;
@@ -536,7 +660,7 @@ function render(d) {
     `初始 ${d.initial_capital.toFixed(0)} U · 历史峰值 ${d.peak_equity.toFixed(2)} U`;
 
   const posPct = d.total_equity > 0 ? (d.position_usdt / d.total_equity) * 100 : 0;
-  document.getElementById('kpiHold').textContent = `${d.holding_count} / ${d.total_symbols}`;
+  document.getElementById('kpiHold').textContent = `${d.holding_count} / ${slots}`;
   document.getElementById('kpiPosPct').textContent = `持仓 ${d.position_usdt.toFixed(1)} U (${posPct.toFixed(0)}%)`;
   document.getElementById('posBar').style.width = Math.min(100, posPct).toFixed(1) + '%';
 
@@ -555,8 +679,9 @@ function render(d) {
     ? `强度居首：<strong>${topCoin.symbol.replace('USDT','')} ${topCoin.multiplier.toFixed(2)}×</strong>`
     : '强度居首：<strong>--</strong>';
   document.getElementById('lastDayTag').textContent = `已处理至 ${d.last_processed_day || '--'}`;
+  const corrTxt = (d.corr_cap && d.corr_cap > 0) ? `ρ<${d.corr_cap.toFixed(2)} 去重` : '40% 组合波动率上限柔性控仓';
   document.getElementById('snapMeta').textContent =
-    `数据源: ${(snap.sources || []).join(', ')} · 统一现金池 + 60日协方差 40% 波动上限`;
+    `数据源: ${(snap.sources || []).join(', ')} · 多周期协方差(20/60/120) · ${corrTxt}`;
 
   // Coin Cards
   const coins = snap.coins || [];
@@ -738,7 +863,7 @@ async function openReport(day, rcMap) {
 function renderTrades(trades) {
   const wrap = document.getElementById('tradeWrap');
   if (!trades.length) {
-    wrap.innerHTML = '<div class="empty-state">目前 5 标的均在 200 日均线下方，策略严格空仓守候，尚未产生实盘成交。</div>';
+    wrap.innerHTML = '<div class="empty-state">当前候选标的均未触发开仓条件，策略严格空仓守候，尚未产生实盘成交。</div>';
     return;
   }
   wrap.innerHTML = `<table>
@@ -759,6 +884,183 @@ function renderTrades(trades) {
     }).join('')}</tbody>
   </table>`;
 }
+
+let btData = null, btIdx = 0, btYear = 5;
+const btStag = () => (btData && btData.strategy_tag) || activeStag || '策略';
+
+function renderBtSignals() {
+  const box = document.getElementById('btSignals');
+  const sigs = (btData && btData.current_signals) || [];
+  if (!sigs.length) { box.innerHTML = ''; return; }
+  const stag = btStag();
+  box.innerHTML = `<div class="panel-head"><div style="font-size:13.5px;font-weight:800;color:var(--ink)">当前 ${stag} 算法实时操作建议</div><div class="panel-meta">基于截至最新收盘日线的连续状态机判定</div></div><div class="sig-grid">` + sigs.map(s => {
+    const b = s.badge || 'flat';
+    const icon = s.action === 'BUY' ? '⚡ ' : s.action === 'SELL' ? '⚠ ' : s.action === 'HOLD' ? '● ' : s.action === 'FLAT' ? '○ ' : '⚠ ';
+    const kv3 = s.in_position
+      ? `<div class="sig-kv"><span>锁定止损价（跌破卖出）</span><b class="num" style="color:var(--amber)">${fmtCurPx(s.locked_stop, s.currency)} <span style="font-weight:500">(再跌 ${(s.stop_dist * 100).toFixed(1)}%)</span></b></div>`
+      : `<div class="sig-kv"><span>买入触发价</span><b class="num">${s.buy_trigger != null ? fmtCurPx(s.buy_trigger, s.currency) : '--'} <span style="font-weight:500">(${s.need_pct != null ? '还需 ' + fmtPct(s.need_pct, true, 1) : '--'})</span></b></div>`;
+    const kv4 = s.in_position
+      ? `<div class="sig-kv"><span>本轮入场 / 当前浮盈</span><b class="num" style="color:${s.float_pnl >= 0 ? 'var(--green)' : 'var(--red)'}">${s.entry_day || '--'} · ${fmtPct(s.float_pnl, true, 1)}</b></div>`
+      : `<div class="sig-kv"><span>3×ATR 止损宽（上限30%）</span><b class="num" style="color:${s.vol_blocked ? 'var(--amber)' : 'inherit'}">${fmtPct(s.stop_width, false, 1)} ${s.vol_blocked ? '(高波熔断)' : '(正常)'}</b></div>`;
+    return `<div class="sig-card ${b}">
+      <div class="sig-top">
+        <div><b style="font-size:15px">${s.name}</b> <span class="num" style="color:var(--subtle);font-size:12px">${s.symbol} · ${s.market} · ${s.as_of_date}</span></div>
+        <span class="sig-badge ${b}">${icon}${s.action_cn}</span>
+      </div>
+      <div class="sig-hl">${s.headline}</div>
+      <div class="sig-kvs">
+        <div class="sig-kv"><span>最新收盘价</span><b class="num">${fmtCurPx(s.latest_price, s.currency)}</b></div>
+        <div class="sig-kv"><span>距 MA200 偏离</span><b class="num" style="color:${s.ma_gap >= 0 ? 'var(--green)' : 'var(--red)'}">${fmtPct(s.ma_gap, true, 1)} <span style="font-weight:500">(${fmtCurPx(s.ma200, s.currency)})</span></b></div>
+        ${kv3}${kv4}
+      </div>
+      <div class="sig-dtl">${s.detail}</div>
+      ${s.empty_note ? `<div class="sig-note">${s.empty_note}</div>` : ''}
+      ${s.solo_note ? `<div class="sig-note">${s.solo_note}</div>` : ''}
+    </div>`;
+  }).join('') + '</div>';
+}
+
+function drawDualCurve(curve) {
+  const el = document.getElementById('btChart');
+  if (!curve || !curve.dates || curve.dates.length < 2) {
+    el.innerHTML = '<div class="empty-state">区间数据不足</div>';
+    return;
+  }
+  const stag = btStag();
+  const ds = curve.dates, st = curve.strat, bh = curve.bh, n = ds.length;
+  const W = 620, H = 186, pL = 52, pR = 16, pT = 14, pB = 26;
+  const all = st.concat(bh, [1]), lo = Math.min(...all), hi = Math.max(...all), sp = (hi - lo) || 0.1;
+  const X = i => pL + (i / (n - 1)) * (W - pL - pR);
+  const Y = v => pT + (1 - (v - lo) / sp) * (H - pT - pB);
+  const pSt = st.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
+  const pBh = bh.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
+  const area = `${X(0).toFixed(1)},${H - pB} ${pSt} ${X(n - 1).toFixed(1)},${H - pB}`;
+  const y1 = Y(1).toFixed(1);
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}">
+    <defs><linearGradient id="btG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#10b981" stop-opacity="0.22"/><stop offset="100%" stop-color="#10b981" stop-opacity="0"/></linearGradient></defs>
+    <line x1="${pL}" y1="${y1}" x2="${W - pR}" y2="${y1}" stroke="rgba(100,116,139,0.35)" stroke-dasharray="4 4"/>
+    <text x="${pL - 6}" y="${pT + 5}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${hi.toFixed(2)}×</text>
+    <text x="${pL - 6}" y="${+y1 + 4}" text-anchor="end" fill="#64748b" font-size="11" font-family="ui-monospace,monospace">1.00×</text>
+    <text x="${pL - 6}" y="${H - pB + 4}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${lo.toFixed(2)}×</text>
+    <polygon points="${area}" fill="url(#btG)"/>
+    <polyline fill="none" stroke="#64748b" stroke-width="1.8" stroke-dasharray="5 3" points="${pBh}"/>
+    <polyline fill="none" stroke="#10b981" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" points="${pSt}"/>
+    <circle cx="${X(n - 1).toFixed(1)}" cy="${Y(st[n - 1]).toFixed(1)}" r="3.6" fill="#10b981"><title>${stag} 期末 ${st[n - 1].toFixed(2)}×</title></circle>
+    <circle cx="${X(n - 1).toFixed(1)}" cy="${Y(bh[n - 1]).toFixed(1)}" r="3.2" fill="#64748b"><title>一直持有期末 ${bh[n - 1].toFixed(2)}×</title></circle>
+    <text x="${pL}" y="${H - 6}" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${ds[0]}</text>
+    <text x="${W - pR}" y="${H - 6}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${ds[n - 1]}</text>
+  </svg>`;
+}
+
+function getBtList() {
+  if (!btData) return [];
+  const list = [];
+  if (btData.combined) list.push({ label: '组合总览（同时买入）', obj: btData.combined });
+  for (const s of (btData.singles || [])) list.push({ label: s.title, obj: s });
+  return list;
+}
+
+function pickBtHorizon(obj, yr) {
+  const av = (obj.horizons || []).filter(x => x.available);
+  return av.find(x => x.years === yr) || av[av.length - 1] || null;
+}
+
+function renderBtOverview() {
+  if (!btData || !btData.combined) {
+    document.getElementById('btOverview').innerHTML = '';
+    return;
+  }
+  const stag = btStag();
+  const rows = [
+    { name: '⭐ 组合同时运作（动态池）', obj: btData.combined, hl: true },
+    ...(btData.singles || []).map(s => ({ name: s.title, obj: s, hl: false }))
+  ];
+  document.getElementById('btOverview').innerHTML = `<div style="background:rgba(248,250,252,0.9);border:1px solid var(--line);border-radius:16px;padding:12px 14px"><div style="font-size:13px;font-weight:700;margin-bottom:8px">多标的横向总对比（当前选中：近 ${btYear} 年 · 单标的 vs ${stag} 组合同时运作）</div><div class="table-scroll"><table><thead><tr><th>对象</th><th>实际区间</th><th class="r">一直持有收益</th><th class="r">持有最大回撤</th><th class="r">${stag} 策略收益</th><th class="r">${stag} 最大回撤</th><th class="r">交易次数</th></tr></thead><tbody>` + rows.map(rw => {
+    const h = pickBtHorizon(rw.obj, btYear); if (!h) return '';
+    const bg = rw.hl ? 'background:var(--green-bg);font-weight:700' : '';
+    return `<tr style="${bg}"><td>${rw.name}</td><td class="num"><span style="color:var(--subtle);font-size:12px">${h.label} (${h.start_date.slice(0, 7)}~${h.end_date.slice(0, 7)})</span></td><td class="r num" style="color:${h.bh_return >= 0 ? 'var(--green)' : 'var(--red)'}">${fmtPct(h.bh_return, true, 1)}</td><td class="r num" style="color:var(--red)">${fmtPct(h.bh_max_dd, false, 1)}</td><td class="r num" style="color:${h.strat_return >= 0 ? 'var(--green)' : 'var(--red)'}"><b>${fmtPct(h.strat_return, true, 1)}</b></td><td class="r num" style="color:${h.strat_max_dd > h.bh_max_dd ? 'var(--green)' : 'var(--amber)'}"><b>${fmtPct(h.strat_max_dd, false, 1)}</b></td><td class="r num">${h.trades} 次</td></tr>`;
+  }).join('') + '</tbody></table></div></div>';
+}
+
+function renderBtView(idx) {
+  const list = getBtList();
+  if (!list.length) return;
+  const stag = btStag();
+  btIdx = Math.min(idx, list.length - 1);
+  document.querySelectorAll('#btTabs button').forEach((b, i) => b.classList.toggle('active', i === btIdx));
+  document.querySelectorAll('#btHorizons button').forEach(b => b.classList.toggle('active', Number(b.dataset.yr) === btYear));
+  renderBtSignals();
+  renderBtOverview();
+  const item = list[btIdx].obj;
+  const sel = pickBtHorizon(item, btYear);
+  document.getElementById('btSpan').textContent = sel
+    ? `当前区间：${sel.start_date} ~ ${sel.end_date}（每日自动更新）`
+    : `有效区间：${item.min_start} ~ ${item.end_date}`;
+  if (sel) {
+    document.getElementById('btKpis').innerHTML = `
+      <div class="bt-kpi"><div class="k">${sel.label} · 一直持有</div><div class="v num" style="color:${sel.bh_return >= 0 ? 'var(--green)' : 'var(--red)'}">${fmtPct(sel.bh_return, true, 1)}</div><div class="s num">年化 ${fmtPct(sel.bh_cagr, true, 1)} · 最大回撤 ${fmtPct(sel.bh_max_dd, false, 1)}</div></div>
+      <div class="bt-kpi"><div class="k">${sel.label} · ${stag} 策略</div><div class="v num" style="color:${sel.strat_return >= 0 ? 'var(--green)' : 'var(--red)'}">${fmtPct(sel.strat_return, true, 1)}</div><div class="s num">年化 ${fmtPct(sel.strat_cagr, true, 1)} · 最大回撤 ${fmtPct(sel.strat_max_dd, false, 1)}</div></div>
+      <div class="bt-kpi"><div class="k">${stag} vs 一直持有（收益差）</div><div class="v num" style="color:${sel.excess_return >= 0 ? 'var(--green)' : 'var(--red)'}">${fmtPct(sel.excess_return, true, 1)}</div><div class="s num">回撤改善 <b style="color:${sel.dd_improve >= 0 ? 'var(--green)' : 'var(--red)'}">${sel.dd_improve >= 0 ? '少跌 ' : '多跌 '}${Math.abs(sel.dd_improve * 100).toFixed(1)}%</b></div></div>
+      <div class="bt-kpi"><div class="k">风控效率（${sel.label}）</div><div class="v num">夏普 ${sel.strat_sharpe.toFixed(2)}</div><div class="s num">平仓 ${sel.trades} 次 · 胜率 ${sel.win_rate != null ? fmtPct(sel.win_rate, false, 0) : '—'}</div></div>`;
+    document.getElementById('btCurveTitle').textContent = `${item.title} · ${sel.label} 净值双曲线（${sel.start_date} ~ ${sel.end_date}）`;
+    drawDualCurve(sel.curve || item.curve);
+  }
+  document.getElementById('btTable').innerHTML = `<table><thead><tr><th>滚动窗口（点击切换曲线）</th><th class="r">一直持有收益 (年化)</th><th class="r">持有最大回撤</th><th class="r">${stag} 策略收益 (年化)</th><th class="r">策略最大回撤</th><th class="r">夏普</th><th class="r">平仓次数</th><th class="r">超额 / 回撤改善</th></tr></thead><tbody>` + (item.horizons || []).map(h => {
+    if (!h.available) return `<tr><td><b>${h.label}</b></td><td colspan="7" style="color:var(--subtle)">历史数据不足（需满 200 交易日热身 + 对应年限）</td></tr>`;
+    const on = sel && h.years === sel.years;
+    return `<tr onclick="btYear=${h.years};renderBtView(${btIdx})" style="cursor:pointer;${on ? 'background:var(--green-bg)' : ''}"><td><b>${h.label}</b> <span class="num" style="color:var(--subtle);font-size:12px">${h.start_date} ~ ${h.end_date}</span></td>
+      <td class="r num" style="color:${h.bh_return >= 0 ? 'var(--green)' : 'var(--red)'}"><b>${fmtPct(h.bh_return, true, 1)}</b> <span style="color:var(--subtle);font-size:12px">(${fmtPct(h.bh_cagr, true, 1)})</span></td>
+      <td class="r num" style="color:var(--red)">${fmtPct(h.bh_max_dd, false, 1)}</td>
+      <td class="r num" style="color:${h.strat_return >= 0 ? 'var(--green)' : 'var(--red)'}"><b>${fmtPct(h.strat_return, true, 1)}</b> <span style="color:var(--subtle);font-size:12px">(${fmtPct(h.strat_cagr, true, 1)})</span></td>
+      <td class="r num" style="color:${h.strat_max_dd > h.bh_max_dd ? 'var(--green)' : 'var(--amber)'}"><b>${fmtPct(h.strat_max_dd, false, 1)}</b></td>
+      <td class="r num">${h.strat_sharpe.toFixed(2)}</td>
+      <td class="r num">${h.trades} 次</td>
+      <td class="r num"><b style="color:${h.excess_return >= 0 ? 'var(--green)' : 'var(--red)'}">${fmtPct(h.excess_return, true, 1)}</b> <span style="color:var(--subtle);font-size:12px">/ 撤${h.dd_improve >= 0 ? '降' : '升'}${Math.abs(h.dd_improve * 100).toFixed(1)}%</span></td></tr>`;
+  }).join('') + '</tbody></table>';
+}
+
+async function runBacktest(q, force = false) {
+  const inp = document.getElementById('btInp');
+  const raw = (q != null ? q : inp.value).trim();
+  if (!raw) return;
+  inp.value = raw;
+  const btn = document.getElementById('btRun'), fbtn = document.getElementById('btForce'), err = document.getElementById('btErr'), out = document.getElementById('btOut');
+  err.style.display = 'none';
+  btn.disabled = true; fbtn.disabled = true;
+  btn.textContent = force ? '正在强制更新日线…' : '正在分析信号与回测…';
+  try {
+    const res = await fetch('/api/backtest?symbols=' + encodeURIComponent(raw) + (force ? '&refresh=1' : ''), { cache: 'no-store' });
+    const d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || ('HTTP ' + res.status));
+    btData = d;
+    out.style.display = 'flex';
+    if (d.strategy_tag) syncStag(d.strategy_tag);
+    if (d.rolling_note) document.getElementById('btRollBadge').textContent = d.rolling_note;
+    document.getElementById('btChips').innerHTML = (d.assets || []).map(a =>
+      `<span class="bt-chip">${a.name} <em>${a.symbol} · ${a.market} · 截至 ${a.end_date}</em></span>`
+    ).join('');
+    const yrs = d.horizons_order || [1, 2, 3, 5];
+    const refObj = d.combined || d.singles[0];
+    const availYrs = (refObj.horizons || []).filter(h => h.available).map(h => h.years);
+    if (!availYrs.includes(btYear)) btYear = availYrs[availYrs.length - 1] || 5;
+    document.getElementById('btHorizons').innerHTML = yrs.map(y =>
+      `<button class="${y === btYear ? 'active' : ''}" data-yr="${y}" ${availYrs.includes(y) ? '' : 'disabled style="opacity:0.4"'} onclick="btYear=${y};renderBtView(btIdx)">近 ${y} 年</button>`
+    ).join('');
+    const list = getBtList();
+    document.getElementById('btTabs').innerHTML = list.map((it, i) =>
+      `<button class="${i === 0 ? 'active' : ''}" onclick="renderBtView(${i})">${it.label}</button>`
+    ).join('');
+    renderBtView(0);
+  } catch (e) {
+    err.textContent = '回测失败：' + e.message;
+    err.style.display = 'block';
+  } finally {
+    btn.disabled = false; fbtn.disabled = false;
+    btn.textContent = '查询操作与回测';
+  }
+}
+
+document.getElementById('btInp').addEventListener('keydown', e => { if (e.key === 'Enter') runBacktest(null, false); });
 
 loadData(false);
 </script>

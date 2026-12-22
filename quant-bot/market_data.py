@@ -1,27 +1,60 @@
 """多源行情获取：优先币安现货 K 线；支持新上线代币化股票（如 SOXLBUSDT）上市前历史日线补齐。"""
 from datetime import date, datetime, timedelta, timezone
+import json
 import math
+from pathlib import Path
 import requests
+
+PRELIST_CACHE_DIR = Path(__file__).resolve().parent / 'backtest_cache'
+YAHOO_HEADERS = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+    'Accept': 'application/json,text/plain,*/*',
+}
 
 # 币安新上线代币化 ETF（不足 200 根 K 线时），仅用对应美股底层标的补齐上市前历史日期
 BACKFILL_YAHOO_MAP = {
     'SOXLBUSDT': 'SOXL',
     'SOXXBUSDT': 'SOXX',
     'SOXSBUSDT': 'SOXS',
+    'EWYBUSDT': 'EWY',
+    'KORUBUSDT': 'KORU',
+    'TQQQBUSDT': 'TQQQ',
+    'QQQBUSDT': 'QQQ',
+    'SPYBUSDT': 'SPY',
 }
 
 
-def _fetch_yahoo_raw_daily(yahoo_symbol: str, days: int = 340, *, use_adj: bool = False):
+def _fetch_yahoo_raw_daily(yahoo_symbol: str, days: int = 340, *, use_adj: bool = False, proxy_url: str = ''):
+    import time
     now = datetime.now(timezone.utc)
     today_utc = now.date().isoformat()
     p2 = int(now.timestamp())
     p1 = p2 - days * 86400
-    url = f'https://query1.finance.yahoo.com/v8/finance/chart/{yahoo_symbol}'
     params = {'period1': p1, 'period2': p2, 'interval': '1d'}
     if use_adj:
         params['includeAdjustedClose'] = 'true'
-    r = requests.get(url, params=params, headers={'User-Agent': 'Mozilla/5.0'}, timeout=20)
-    r.raise_for_status()
+    hosts = ('query1.finance.yahoo.com', 'query2.finance.yahoo.com')
+    proxy_modes = [None, {'http': proxy_url, 'https': proxy_url}] if proxy_url else [None]
+    r = None
+    last_err = None
+    for pm in proxy_modes:
+        for host in hosts:
+            url = f'https://{host}/v8/finance/chart/{yahoo_symbol}'
+            for attempt in range(2):
+                try:
+                    r = requests.get(url, params=params, headers=YAHOO_HEADERS, proxies=pm, timeout=18)
+                    r.raise_for_status()
+                    break
+                except Exception as e:
+                    last_err = e
+                    r = None
+                    time.sleep(0.4 * (attempt + 1))
+            if r is not None:
+                break
+        if r is not None:
+            break
+    if r is None:
+        raise last_err
     res = r.json()['chart']['result'][0]
     ts_list = res.get('timestamp') or []
     q = res['indicators']['quote'][0]
@@ -50,10 +83,25 @@ def fetch_yahoo_completed_daily(binance_symbol: str, days: int = 320):
     return _fetch_yahoo_raw_daily(binance_symbol[:-4] + '-USD', days=days, use_adj=False)
 
 
-def _backfill_prelisting(binance_bars, yahoo_symbol: str, target_len: int = 220):
+def _backfill_prelisting(binance_bars, yahoo_symbol: str, target_len: int = 220, proxy_url: str = ''):
     """用底层美股复权日线补齐币安上市前的历史日线，美股周末/休市按前收盘平盘填充以对齐 7x24 日历。"""
     first_bn_day = binance_bars[0][0]
-    y_rows = _fetch_yahoo_raw_daily(yahoo_symbol, days=400, use_adj=True)
+    cache_path = PRELIST_CACHE_DIR / f'prelist_{yahoo_symbol}.json'
+    y_rows = None
+    try:
+        y_rows = _fetch_yahoo_raw_daily(yahoo_symbol, days=400, use_adj=True, proxy_url=proxy_url)
+        PRELIST_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        cache_path.write_text(json.dumps(y_rows), encoding='utf-8')
+    except Exception:
+        if cache_path.exists():
+            y_rows = [tuple(x) for x in json.loads(cache_path.read_text(encoding='utf-8'))]
+        else:
+            # 若回测实验室已有同标的日线缓存，也可安全复用上市前历史
+            lab_cache = PRELIST_CACHE_DIR / f'{yahoo_symbol}.json'
+            if lab_cache.exists():
+                y_rows = [tuple(x) for x in json.loads(lab_cache.read_text(encoding='utf-8')).get('bars', [])]
+            else:
+                raise
     y_map = {r[0]: r for r in y_rows if r[0] < first_bn_day}
     if not y_map:
         raise RuntimeError(f'无法获取 {yahoo_symbol} 上市前历史用于补齐')
@@ -95,8 +143,9 @@ def get_daily_bars_and_spot(client, symbol: str, *, allow_fallback: bool = True)
             spot = client.get_price(symbol)
             if len(bars) >= 210:
                 return bars, spot, 'binance'
-            if symbol in BACKFILL_YAHOO_MAP and len(bars) >= 60:
-                merged = _backfill_prelisting(bars, BACKFILL_YAHOO_MAP[symbol], target_len=220)
+            if symbol in BACKFILL_YAHOO_MAP and len(bars) >= 5:
+                px_url = getattr(client, 'https_proxy', '') or ''
+                merged = _backfill_prelisting(bars, BACKFILL_YAHOO_MAP[symbol], target_len=220, proxy_url=px_url)
                 return merged, spot, 'binance+prelist_backfill'
             raise RuntimeError(f'Binance K线不足 ({len(bars)})')
         except Exception as binance_err:

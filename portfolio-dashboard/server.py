@@ -180,12 +180,18 @@ class Handler(BaseHTTPRequestHandler):
   if self.path=='/news':
    file=data/'disclosures.json'
    return self.reply(json.loads(file.read_bytes()) if file.exists() else dict(rows=[],failed=[]))
+  if self.path.startswith('/quant_backtest'):
+   try:
+    qstr=self.path.split('?',1)[1] if '?' in self.path else ''
+    r=requests.get(f'http://127.0.0.1:8787/api/backtest?{qstr}',timeout=(3,60))
+    return self.reply(r.json(),r.status_code)
+   except Exception:return self.reply({'error':'本机量化回测服务未启动（127.0.0.1:8787）'},503)
   if self.path in ('/quant','/quant_refresh'):
    try:
     ep='refresh' if self.path=='/quant_refresh' else 'dashboard'
     r=requests.get(f'http://127.0.0.1:8787/api/{ep}',timeout=(3,30))
     return self.reply(r.json(),r.status_code)
-   except Exception:return self.reply({'error':'本机 V3.6 量化监控服务未启动（127.0.0.1:8787）'},503)
+   except Exception:return self.reply({'error':'本机量化监控服务未启动（127.0.0.1:8787）'},503)
   if self.path=='/state':
    with connection() as c:r,b,m=read(c)
    return self.reply(dict(rev=r,book=b,positions=ledger.derived(b),msg=m,busy=busy.locked()))

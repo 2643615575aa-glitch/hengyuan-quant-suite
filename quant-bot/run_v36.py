@@ -23,11 +23,10 @@ from strategy_v36 import (
     EXIT_BUFFER,
     CoinState,
     PortfolioState,
-    cov_at,
-    decide,
     paper_execute,
     strength_at,
 )
+from strategy_v37 import decide_v37, multi_cov_at
 
 STATE_PATH = BOT_DIR / 'state_v36.json'
 TRADES_CSV = BOT_DIR / 'trades_v36.csv'
@@ -95,7 +94,7 @@ def execute_live(client: BinanceSpotClient, st: PortfolioState, sells, buys, cfg
             cs.retry = True
             skips.append((day, s, 'exit_blocked'))
             continue
-        cid = f'V36_{s}_{day.replace("-", "")}_S'
+        cid = f'V37_{s}_{day.replace("-", "")}_S'
         resp = client.market_sell_qty(s, sell_qty, client_order_id=cid, test_only=False)
         exec_qty = float(resp.get('executedQty', sell_qty))
         proceeds = float(resp.get('cummulativeQuoteQty', 0.0))
@@ -116,7 +115,7 @@ def execute_live(client: BinanceSpotClient, st: PortfolioState, sells, buys, cfg
             if spend < min_n or spend * (1.0 - width) * (1.0 - EXIT_BUFFER) < flt['minNotional']:
                 skips.append((day, s, 'entry_floor'))
                 continue
-            cid = f'V36_{s}_{day.replace("-", "")}_B'
+            cid = f'V37_{s}_{day.replace("-", "")}_B'
             resp = client.market_buy_usdt(s, spend, client_order_id=cid, test_only=False)
             exec_qty = float(resp.get('executedQty', 0.0))
             spent = float(resp.get('cummulativeQuoteQty', spend))
@@ -137,7 +136,8 @@ def execute_live(client: BinanceSpotClient, st: PortfolioState, sells, buys, cfg
 
 def test_binance_connection(cfg: Config):
     client = BinanceSpotClient(cfg.binance_base_url, cfg.api_key, cfg.api_secret, cfg.https_proxy)
-    print(f'策略版本: V3.6 统一现金池 + 相对强度分配')
+    corr_txt = f'ρ<{cfg.corr_cap:.2f}' if cfg.corr_cap > 0 else '关闭硬去重'
+    print(f'策略版本: {cfg.strategy_version} 动态跨资产池（最多持 {cfg.max_slots} 仓 · {corr_txt} · 多周期协方差）')
     print(f'测试节点: {cfg.binance_base_url}  代理: {cfg.https_proxy or "系统默认"}')
     print(f'监控币种 ({len(cfg.symbols)}个): {", ".join(cfg.symbols)}')
     print(f'资金配置: 现金池 {cfg.initial_capital_usdt:,.2f} USDT | 单笔上限 {cfg.max_single_order_usdt:,.2f} USDT | 实盘开关: {"已开启" if cfg.is_live_armed else "关闭(安全)"}')
@@ -151,7 +151,7 @@ def test_binance_connection(cfg: Config):
         bal = client.get_free_balances()
         print(f'[OK] API 签名与 IP 白名单认证通过 | 现货可用 USDT: {bal.get("USDT", 0.0):,.2f}')
         for sym in cfg.symbols:
-            client.market_buy_usdt(sym, 20.0, f'V36_TEST_{sym}', test_only=True)
+            client.market_buy_usdt(sym, 20.0, f'V37_TEST_{sym}', test_only=True)
             print(f'  [下单测试OK] {sym} (/api/v3/order/test 通过，未产生真实成交)')
 
 
@@ -192,7 +192,7 @@ def run_once(cfg: Config, status_only: bool = False):
         series_dict[s] = [(b[0], b[4]) for b in trimmed]
 
     ranks = strength_at(closes_dict, report_day)
-    cov = cov_at(series_dict, report_day)
+    cov = multi_cov_at(series_dict, report_day)
 
     already_done = (st.last_processed_day == report_day)
     first_init = (not st.last_processed_day)
@@ -210,14 +210,14 @@ def run_once(cfg: Config, status_only: bool = False):
     if first_init:
         for s in syms:
             st.coins[s].ref = mkt[s][0]
-        _, _, _, views, _ = decide(st, mkt, ranks, cov, syms, cfg.est_one_way_fee)
+        _, _, _, views, _ = decide_v37(st, mkt, ranks, cov, syms, cfg.est_one_way_fee, max_slots=cfg.max_slots, corr_cap=cfg.corr_cap)
         for s in syms:
             views[s].action = 'INIT_WATCH'
             views[s].reason = f'首次初始化参考价（{views[s].reason}）'
         if not status_only:
             st.last_processed_day = report_day
     elif already_done:
-        _, _, _, views, _ = decide(st, mkt, ranks, cov, syms, cfg.est_one_way_fee)
+        _, _, _, views, _ = decide_v37(st, mkt, ranks, cov, syms, cfg.est_one_way_fee, max_slots=cfg.max_slots, corr_cap=cfg.corr_cap)
         for s in syms:
             views[s].action = 'INIT_WATCH' if s in newly_added else 'ALREADY_DONE'
             views[s].reason = '新增标的已初始化参考价' if s in newly_added else '今日已处理，跳过防重'
@@ -239,7 +239,10 @@ def run_once(cfg: Config, status_only: bool = False):
         dd = eq_before / st.peak_equity - 1.0 if st.peak_equity > 0 else 0.0
         circuit_tripped = dd <= -cfg.max_portfolio_drawdown
 
-        new_st, sells, buys, views, scale_k = decide(st, mkt, ranks, cov, syms, cfg.est_one_way_fee)
+        new_st, sells, buys, views, scale_k = decide_v37(
+            st, mkt, ranks, cov, syms, cfg.est_one_way_fee,
+            max_slots=cfg.max_slots, corr_cap=cfg.corr_cap,
+        )
         if circuit_tripped and buys:
             for s, _, _, _ in buys:
                 views[s].action = 'BLOCKED'
@@ -276,12 +279,13 @@ def run_once(cfg: Config, status_only: bool = False):
         })
 
     # 4. 生成报告与推送
+    corr_txt = f'ρ<{cfg.corr_cap:.2f} · 多周期协方差' if cfg.corr_cap > 0 else '多周期协方差柔性控仓'
     lines = [
-        f'# V3.6 每日信号与账户报告（{report_day}）',
+        f'# {cfg.strategy_version} 每日信号与账户报告（{report_day}）',
         '',
         f'- 运行模式：**{mode_label}** | 行情源：`{", ".join(sorted(sources))}`',
         f'- 统一现金池净值：**{total_eq:,.2f} USDT**（现金 {st.cash:,.2f}，初始 {cfg.initial_capital_usdt:,.2f}，收益 {total_eq / cfg.initial_capital_usdt - 1:+.2%}，回撤 {cur_dd:.2%}）',
-        f'- 持仓币数：{pos_cnt} / {len(syms)} | 今日成交：{len(fills)} 笔'
+        f'- 持仓槽位：{pos_cnt} / {min(len(syms), cfg.max_slots)}（候选池 {len(syms)} 标的 · {corr_txt}） | 今日成交：{len(fills)} 笔'
         + (f' | 新仓协方差缩放：{scale_k:.2f}' if scale_k is not None else '')
         + (' | **已触发回撤熔断**' if circuit_tripped else ''),
         '',
@@ -318,7 +322,7 @@ def run_once(cfg: Config, status_only: bool = False):
             should_mail = (cfg.email_mode == 'always') or (cfg.email_mode == 'trades_only' and bool(fills))
             if should_mail or cfg.webhook_url or cfg.telegram_bot_token:
                 mail_cfg = cfg if should_mail else replace(cfg, smtp_user='', smtp_pass='')
-                sent = push_notifications(mail_cfg, f'V3.6 每日报告 ({report_day} | {mode_label})', md)
+                sent = push_notifications(mail_cfg, f'{cfg.strategy_version} 每日报告 ({report_day} | {mode_label})', md)
                 if sent:
                     print(f'[已推送通知] {", ".join(sent)}')
 

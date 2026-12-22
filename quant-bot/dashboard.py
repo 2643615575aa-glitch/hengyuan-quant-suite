@@ -17,6 +17,7 @@ import threading
 import time
 from urllib.parse import parse_qs, urlparse
 
+from backtest_lab import run_backtest_query
 from binance_client import BinanceSpotClient
 from config import BOT_DIR, Config
 from dedicated_proxy import dedicated_binance_proxy
@@ -27,10 +28,9 @@ from strategy_v36 import (
     INITIAL_K,
     MAX_WIDTH,
     PortfolioState,
-    cov_at,
-    decide,
     strength_at,
 )
+from strategy_v37 import decide_v37, multi_cov_at
 
 WEB_DIR = BOT_DIR / 'web'
 STATE_PATH = BOT_DIR / 'state_v36.json'
@@ -85,7 +85,7 @@ def _fetch_live_snapshot(cfg: Config) -> dict:
         series_dict[s] = [(b[0], b[4]) for b in trimmed]
 
     ranks = strength_at(closes_dict, latest_day)
-    cov = cov_at(series_dict, latest_day)
+    cov = multi_cov_at(series_dict, latest_day)
     for s in syms:
         st.coins.setdefault(s)
         if st.coins[s] is None:
@@ -94,7 +94,10 @@ def _fetch_live_snapshot(cfg: Config) -> dict:
         elif st.coins[s].ref <= 0:
             st.coins[s].ref = mkt[s][0]
 
-    _, _, _, views, _ = decide(st, mkt, ranks, cov, syms, cfg.est_one_way_fee)
+    _, _, _, views, _ = decide_v37(
+        st, mkt, ranks, cov, syms, cfg.est_one_way_fee,
+        max_slots=cfg.max_slots, corr_cap=cfg.corr_cap,
+    )
 
     coin_cards = []
     for s in syms:
@@ -149,7 +152,7 @@ def _fetch_live_snapshot(cfg: Config) -> dict:
 
 
 def build_payload(force_refresh: bool = False) -> dict:
-    cfg = Config.from_env()
+    cfg = Config.from_env(reload_env=True)
     st = (PortfolioState.from_dict(json.loads(STATE_PATH.read_text(encoding='utf-8')))
           if STATE_PATH.exists() else PortfolioState(cash=cfg.initial_capital_usdt))
 
@@ -188,8 +191,13 @@ def build_payload(force_refresh: bool = False) -> dict:
         lines = LOG_PATH.read_text(encoding='utf-8', errors='replace').splitlines()
         log_tail = '\n'.join(lines[-80:])
 
+    slot_cap = min(len(cfg.symbols), cfg.max_slots)
+    corr_txt = f'ρ<{cfg.corr_cap:.2f} · 多周期协方差' if cfg.corr_cap > 0 else '多周期协方差柔性控仓'
     return dict(
-        version='V3.6 统一现金池 + 相对强度分配',
+        version=f'{cfg.strategy_version} 动态跨资产池（{len(cfg.symbols)}选{slot_cap} · {corr_txt}）',
+        strategy_tag=cfg.strategy_version,
+        max_slots=slot_cap,
+        corr_cap=cfg.corr_cap,
         mode='LIVE 实盘' if cfg.is_live_armed else 'PAPER 模拟盘',
         is_live=cfg.is_live_armed,
         email_mode=cfg.email_mode,
@@ -250,6 +258,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._send_json(build_payload(force_refresh=True))
             except Exception as e:
                 self._send_json({'error': str(e)}, code=500)
+        elif parsed.path == '/api/backtest':
+            qs = parse_qs(parsed.query)
+            raw = (qs.get('symbols') or [''])[0].strip()
+            force = (qs.get('refresh') or ['0'])[0] in ('1', 'true', 'yes')
+            if not raw:
+                self._send_json({'error': '请输入至少一个标的（例如：美光 / ZEC, 耐克）'}, code=400)
+                return
+            try:
+                self._send_json(run_backtest_query(raw, force_refresh=force))
+            except ValueError as e:
+                self._send_json({'error': str(e)}, code=400)
+            except Exception as e:
+                self._send_json({'error': f'回测计算失败: {e}'}, code=500)
         elif parsed.path == '/api/report':
             qs = parse_qs(parsed.query)
             day = (qs.get('day') or [''])[0]
@@ -268,7 +289,8 @@ def main():
     parser.add_argument('--port', type=int, default=8787)
     args = parser.parse_args()
     srv = ThreadingHTTPServer((args.host, args.port), DashboardHandler)
-    print(f'V3.6 监控面板已启动: http://{args.host}:{args.port}', flush=True)
+    cfg = Config.from_env()
+    print(f'{cfg.strategy_version} 监控面板已启动: http://{args.host}:{args.port}', flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
