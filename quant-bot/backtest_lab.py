@@ -68,6 +68,14 @@ ALIASES = {
     'SOXLB': ('SOXL', '3x做多半导体 SOXL', '美股ETF'), 'SOXLBUSDT': ('SOXL', '3x做多半导体 SOXL', '美股ETF'),
     'PAXG': ('PAXG-USD', '现货黄金 PAXG', '加密黄金'), 'PAXGUSDT': ('PAXG-USD', '现货黄金 PAXG', '加密黄金'),
     'EWY': ('EWY', '韩国大盘 EWY', '美股ETF'), 'EWYB': ('EWY', '韩国大盘 EWY', '美股ETF'), 'EWYBUSDT': ('EWY', '韩国大盘 EWY', '美股ETF'), '韩国大盘': ('EWY', '韩国大盘 EWY', '美股ETF'),
+    'KORU': ('KORU', '3x做多韩国 KORU', '美股ETF'), 'KORUB': ('KORU', '3x做多韩国 KORU', '美股ETF'), 'KORUBUSDT': ('KORU', '3x做多韩国 KORU', '美股ETF'),
+    'SKHYBUSDT': ('000660.KS', 'SK海力士 (币安代币)', '韩股'), 'SKHYB': ('000660.KS', 'SK海力士', '韩股'),
+    'TENCENTBUSDT': ('0700.HK', '腾讯控股 (币安代币)', '港股'), 'XIAOMIBUSDT': ('1810.HK', '小米集团 (币安代币)', '港股'),
+    'POPMARTBUSDT': ('9992.HK', '泡泡玛特 (币安代币)', '港股'), 'BYDBUSDT': ('1211.HK', '比亚迪股份 (币安代币)', '港股'),
+    'BRKBBUSDT': ('BRK-B', '伯克希尔 B (币安代币)', '美股'), 'VSTBUSDT': ('VST', 'Vistra 电力', '美股'),
+    'TMFBUSDT': ('TMF', '3x长期美债 TMF', '美股ETF'), 'RKLBBUSDT': ('RKLB', 'Rocket Lab 航天', '美股'),
+    'EWZBUSDT': ('EWZ', '巴西大盘 EWZ', '美股ETF'), 'EWJBUSDT': ('EWJ', '日本大盘 EWJ', '美股ETF'),
+    'EWTBUSDT': ('EWT', '台湾大盘 EWT', '美股ETF'), 'MRNABUSDT': ('MRNA', 'Moderna 生物药', '美股'),
     # 美股 & ETF
     'SOXL': ('SOXL', '3x做多半导体 SOXL', '美股ETF'), 'TQQQ': ('TQQQ', '3x做多纳指 TQQQ', '美股ETF'),
     'QQQ': ('QQQ', '纳斯达克100 QQQ', '美股ETF'), '纳指': ('QQQ', '纳斯达克100 QQQ', '美股ETF'), '纳斯达克': ('QQQ', '纳斯达克100 QQQ', '美股ETF'),
@@ -330,8 +338,15 @@ def parse_user_tokens(raw: str) -> list[str]:
     return out[:8]
 
 
+# 以 B 结尾的传统原生加密币（严禁误当成币安股票代币 *BUSDT 剥离 B）
+NATIVE_B_CRYPTO = {
+    'BNBUSDT', 'SHIBUSDT', 'ARBUSDT', 'CKBUSDT', 'DGBUSDT', 'TRBUSDT',
+    'PHBUSDT', 'MOBUSDT', 'VIBUSDT', 'AMBUSDT', 'BBUSDT', 'YBUSDT', 'BNCUSDT',
+}
+
+
 def resolve_and_fetch(token: str, force_refresh: bool = False) -> dict:
-    """多级智能解析单个用户输入（别名表 -> 代码格式 -> 东方财富中文财经搜索 -> Yahoo直连/加密 -> Yahoo全球搜索）。"""
+    """多级智能解析单个用户输入（别名表 -> 币安*BUSDT股票代币自动还原底层正股/ETF -> 代码格式 -> 东方财富中文搜索 -> Yahoo）。"""
     t = token.strip()
     tu = t.upper()
 
@@ -341,20 +356,37 @@ def resolve_and_fetch(token: str, force_refresh: bool = False) -> dict:
         bars, meta = _fetch_yahoo_bars(ysym, force_refresh=force_refresh)
         return dict(query=t, symbol=ysym, name=name, market=mkt, currency=meta.get('currency', 'USD'), bars=bars)
 
-    # 2) 6位 A股代码自动补全 .SS / .SZ
+    # 2) 币安股票/ETF 代币（如 KORUBUSDT / VSTBUSDT / LLYBUSDT / PLTRBUSDT -> 自动映射到真实底层美股/ETF 拉取 5+ 年完整日线）
+    if re.fullmatch(r'[A-Z0-9]{2,10}BUSDT', tu) and tu not in NATIVE_B_CRYPTO:
+        underlying = tu[:-5]  # 去掉末尾 BUSDT
+        if underlying in ALIASES:
+            ysym, name, mkt = ALIASES[underlying]
+            bars, meta = _fetch_yahoo_bars(ysym, force_refresh=force_refresh)
+            return dict(query=t, symbol=ysym, name=f'{name} (映射 {tu})', market=mkt, currency=meta.get('currency', 'USD'), bars=bars)
+        try:
+            bars, meta = _fetch_yahoo_bars(underlying, force_refresh=force_refresh)
+            if len(bars) >= 200:
+                itype = (meta.get('instrumentType') or '').upper()
+                mkt = '美股ETF' if itype == 'ETF' else '美股'
+                sname = meta.get('shortName') or underlying
+                return dict(query=t, symbol=underlying, name=f'{sname} (映射 {tu})', market=mkt, currency=meta.get('currency', 'USD'), bars=bars)
+        except Exception:
+            pass
+
+    # 3) 6位 A股代码自动补全 .SS / .SZ
     if re.fullmatch(r'\d{6}', tu):
         suffix = '.SS' if tu[0] in ('5', '6', '9') else '.SZ'
         ysym = tu + suffix
         bars, meta = _fetch_yahoo_bars(ysym, force_refresh=force_refresh)
         return dict(query=t, symbol=ysym, name=meta.get('shortName', ysym), market='A股', currency='CNY', bars=bars)
 
-    # 3) 4~5位 港股代码（如 0700 / 09992）
+    # 4) 4~5位 港股代码（如 0700 / 09992）
     if re.fullmatch(r'\d{4,5}', tu):
         ysym = tu.lstrip('0').zfill(4) + '.HK'
         bars, meta = _fetch_yahoo_bars(ysym, force_refresh=force_refresh)
         return dict(query=t, symbol=ysym, name=meta.get('shortName', ysym), market='港股', currency='HKD', bars=bars)
 
-    # 4) XXXUSDT 自动转为 XXX-USD
+    # 5) XXXUSDT 自动转为 XXX-USD（若 Yahoo 不足 200 日再尝试底层去除末尾 B 的股票/ETF）
     if re.fullmatch(r'[A-Z0-9]{2,10}USDT', tu):
         ysym = tu[:-4] + '-USD'
         bars, meta = _fetch_yahoo_bars(ysym, force_refresh=force_refresh)

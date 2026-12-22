@@ -35,6 +35,18 @@ class TestBacktestLab(unittest.TestCase):
             f"  详情: {sig['detail']}"
         )
 
+    def test_binance_tokenized_busdt_auto_underlying(self):
+        # 币安新上线股票/ETF代币（KORUBUSDT、LLYBUSDT、SKHYBUSDT）自动穿透至底层美股/韩股完整 5 年历史，同时保护 BNBUSDT 不被误剥离
+        res = run_backtest_query('KORUBUSDT, LLYBUSDT, BNBUSDT')
+        syms = [a['symbol'] for a in res['assets']]
+        self.assertEqual(syms, ['KORU', 'LLY', 'BNB-USD'])
+        self.assertEqual(len(res['current_signals']), 3)
+        c5 = [h for h in res['combined']['horizons'] if h['years'] == 5][0]
+        self.assertTrue(c5['available'])
+        print('\n=== 币安 *BUSDT 自动还原底层证券实测 ===')
+        for s in res['current_signals']:
+            print(f"  {s['name']} ({s['symbol']}): {s['action_cn']} | {s['detail']}")
+
     def test_live_zec_and_nike_5y(self):
         cfg = Config.from_env()
         res = run_backtest_query('zec和耐克')

@@ -11,7 +11,7 @@ YAHOO_HEADERS = {
     'Accept': 'application/json,text/plain,*/*',
 }
 
-# 币安新上线代币化 ETF（不足 200 根 K 线时），仅用对应美股底层标的补齐上市前历史日期
+# 币安新上线代币化股票/ETF（不足 200 根 K 线时），自动用对应底层证券补齐上市前历史日期
 BACKFILL_YAHOO_MAP = {
     'SOXLBUSDT': 'SOXL',
     'SOXXBUSDT': 'SOXX',
@@ -21,7 +21,28 @@ BACKFILL_YAHOO_MAP = {
     'TQQQBUSDT': 'TQQQ',
     'QQQBUSDT': 'QQQ',
     'SPYBUSDT': 'SPY',
+    'SKHYBUSDT': '000660.KS',
+    'TENCENTBUSDT': '0700.HK',
+    'XIAOMIBUSDT': '1810.HK',
+    'POPMARTBUSDT': '9992.HK',
+    'BYDBUSDT': '1211.HK',
+    'BRKBBUSDT': 'BRK-B',
 }
+
+NATIVE_B_CRYPTO = {
+    'BNBUSDT', 'SHIBUSDT', 'ARBUSDT', 'CKBUSDT', 'DGBUSDT', 'TRBUSDT',
+    'PHBUSDT', 'MOBUSDT', 'VIBUSDT', 'AMBUSDT', 'BBUSDT', 'YBUSDT',
+}
+
+
+def resolve_backfill_yahoo(symbol: str) -> str | None:
+    """将任意币安 *BUSDT 股票/ETF 代币自动解析为对应的 Yahoo 底层证券代码（用于上市前历史补齐）。"""
+    su = symbol.strip().upper()
+    if su in BACKFILL_YAHOO_MAP:
+        return BACKFILL_YAHOO_MAP[su]
+    if su.endswith('BUSDT') and len(su) >= 7 and su not in NATIVE_B_CRYPTO:
+        return su[:-5]
+    return None
 
 
 def _fetch_yahoo_raw_daily(yahoo_symbol: str, days: int = 340, *, use_adj: bool = False, proxy_url: str = ''):
@@ -75,9 +96,10 @@ def _fetch_yahoo_raw_daily(yahoo_symbol: str, days: int = 340, *, use_adj: bool 
 
 
 def fetch_yahoo_completed_daily(binance_symbol: str, days: int = 320):
-    """仅用于模拟盘降级读取公开日线（如 BTCUSDT -> BTC-USD），自动丢弃未收盘 UTC 当日。"""
-    if binance_symbol in BACKFILL_YAHOO_MAP:
-        return _fetch_yahoo_raw_daily(BACKFILL_YAHOO_MAP[binance_symbol], days=days, use_adj=True)
+    """仅用于模拟盘降级读取公开日线（如 BTCUSDT -> BTC-USD，或任意 *BUSDT -> 底层证券），自动丢弃未收盘 UTC 当日。"""
+    ysym = resolve_backfill_yahoo(binance_symbol)
+    if ysym:
+        return _fetch_yahoo_raw_daily(ysym, days=days, use_adj=True)
     if not binance_symbol.endswith('USDT'):
         raise ValueError(f'Unsupported symbol for Yahoo fallback: {binance_symbol}')
     return _fetch_yahoo_raw_daily(binance_symbol[:-4] + '-USD', days=days, use_adj=False)
@@ -143,9 +165,10 @@ def get_daily_bars_and_spot(client, symbol: str, *, allow_fallback: bool = True)
             spot = client.get_price(symbol)
             if len(bars) >= 210:
                 return bars, spot, 'binance'
-            if symbol in BACKFILL_YAHOO_MAP and len(bars) >= 5:
+            yahoo_sym = resolve_backfill_yahoo(symbol)
+            if yahoo_sym and len(bars) >= 5:
                 px_url = getattr(client, 'https_proxy', '') or ''
-                merged = _backfill_prelisting(bars, BACKFILL_YAHOO_MAP[symbol], target_len=220, proxy_url=px_url)
+                merged = _backfill_prelisting(bars, yahoo_sym, target_len=220, proxy_url=px_url)
                 return merged, spot, 'binance+prelist_backfill'
             raise RuntimeError(f'Binance K线不足 ({len(bars)})')
         except Exception as binance_err:
