@@ -56,6 +56,21 @@ class TestV37Engine(unittest.TestCase):
         self.assertEqual([b[0] for b in buys], ['BTCUSDT', 'ETHUSDT', 'PAXGUSDT'])
         self.assertEqual(views['ETHUSDT'].action, 'BUY')
 
+    def test_v372_crypto_cap_1_keeps_top_crypto_and_all_stocks(self):
+        """V3.7.2（crypto_cap=1）：4 股 + 3 币同时触发买点，最多持 4 仓且加密组最多只买动量最强的 1 个币。"""
+        syms = ['POPMARTBUSDT', 'XIAOMIBUSDT', 'SOXLBUSDT', 'BTCUSDT', 'ETHUSDT', 'ZECUSDT']
+        st = PortfolioState(cash=10000.0, coins={s: CoinState(ref=100.0) for s in syms})
+        mkt = {s: (120.0, 105.0, 4.0) for s in syms}
+        ranks = {'ZECUSDT': 0.95, 'BTCUSDT': 0.85, 'ETHUSDT': 0.75, 'POPMARTBUSDT': 0.60, 'XIAOMIBUSDT': 0.50, 'SOXLBUSDT': 0.40}
+        cov = [[0.01 if i == j else 0.0 for j in range(6)] for i in range(6)]
+        _, sells, buys, views, _ = decide_v37(st, mkt, ranks, cov, syms, 0.0015, max_slots=4, corr_cap=0.0, crypto_cap=1)
+        self.assertEqual(sells, [])
+        bought = [b[0] for b in buys]
+        self.assertEqual(bought, ['ZECUSDT', 'POPMARTBUSDT', 'XIAOMIBUSDT', 'SOXLBUSDT'])
+        self.assertEqual(views['BTCUSDT'].action, 'SKIP')
+        self.assertIn('加密席位已满', views['BTCUSDT'].reason)
+        self.assertEqual(views['ETHUSDT'].action, 'SKIP')
+
     def test_max_slots_cap_4(self):
         """6 个互不相关标的同日触发买点，最多只买入动量排前 4 的标的。"""
         syms = ['A', 'B', 'C', 'D', 'E', 'F']

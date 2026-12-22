@@ -32,7 +32,7 @@ from strategy_v36 import (
     VOL_CAP,
     space,
 )
-from strategy_v37 import DEFAULT_CORR_CAP, DEFAULT_MAX_SLOTS, MULTI_COV_WINDOWS, _pair_corr
+from strategy_v37 import DEFAULT_CORR_CAP, DEFAULT_CRYPTO_CAP, DEFAULT_MAX_SLOTS, MULTI_COV_WINDOWS, _pair_corr
 
 CACHE_DIR = BOT_DIR / 'backtest_cache'
 CACHE_TTL_SEC = 6 * 3600  # 日内最多缓存 6 小时，且跨自然日（北京时间）自动强制更新
@@ -343,35 +343,73 @@ NATIVE_B_CRYPTO = {
     'BNBUSDT', 'SHIBUSDT', 'ARBUSDT', 'CKBUSDT', 'DGBUSDT', 'TRBUSDT',
     'PHBUSDT', 'MOBUSDT', 'VIBUSDT', 'AMBUSDT', 'BBUSDT', 'YBUSDT', 'BNCUSDT',
 }
+NATIVE_ON_CRYPTO = {'TON', 'AEON', 'ANON', 'AUCTION', 'BOSON', 'COMMON', 'ELON', 'LEGION', 'MON', 'HOLDSTATION'}
+NATIVE_X_CRYPTO = {'AVAX', 'DYDX', 'CFX', 'GMX', 'STX', 'TRX', 'IMX', 'SNX', 'ALCX', 'FXS', 'FLUX', 'FRAX', 'WAXP', 'ADX', 'ACX', 'BTX', 'CHEX', 'ELX', 'GMRX', 'FOREX', 'CODEX', 'EDGEX', 'BDX', 'BOX', 'GHX'}
+NATIVE_G_CRYPTO = {'PAXG', 'AGLD', 'OG', 'YGG', 'OMG', 'ONG', 'CFG', 'ERG', 'BTG', 'DOG', 'GOG', 'ARG', 'DAG', 'BELONG', 'GOMINING'}
+GATE_EXPLICIT_UNDERLYING = {
+    'SKHYON': ('000660.KS', 'SK海力士', '韩股'),
+    'SKHYG': ('000660.KS', 'SK海力士', '韩股'),
+    'SKHYNIXG': ('000660.KS', 'SK海力士', '韩股'),
+    'SLVON': ('SLV', '白银ETF SLV', '大宗商品'),
+    'TLTON': ('TLT', '20年长期美债 TLT', '美股ETF'),
+    'GLDX': ('GLD', '黄金ETF GLD', '大宗商品'),
+    'IAUON': ('IAU', '黄金ETF IAU', '大宗商品'),
+    'CVXON': ('CVX', '雪佛龙石油 CVX', '美股'),
+    'LMTON': ('LMT', '洛克希德马丁军工 LMT', '美股'),
+    'SOXLG': ('SOXL', '3x做多半导体 SOXL', '美股ETF'),
+    'KORUG': ('KORU', '3x做多韩国 KORU', '美股ETF'),
+    'EWYG': ('EWY', '韩国大盘 EWY', '美股ETF'),
+    'TQQQG': ('TQQQ', '3x做多纳指 TQQQ', '美股ETF'),
+    'TQQQX': ('TQQQ', '3x做多纳指 TQQQ', '美股ETF'),
+    'BRKBG': ('BRK-B', '伯克希尔 B', '美股'),
+    'XAUT': ('GC=F', '黄金 XAUT', '大宗商品'),
+}
 
 
 def resolve_and_fetch(token: str, force_refresh: bool = False) -> dict:
-    """多级智能解析单个用户输入（别名表 -> 币安*BUSDT股票代币自动还原底层正股/ETF -> 代码格式 -> 东方财富中文搜索 -> Yahoo）。"""
+    """多级智能解析单个用户输入（别名表 -> 币安*BUSDT & Gate *ON/*X/*G股票代币自动还原底层正股/ETF -> 代码格式 -> 东方财富中文搜索 -> Yahoo）。"""
     t = token.strip()
     tu = t.upper()
+    tu_compact = tu.replace('_', '')
 
-    # 1) 别名表直接命中
-    if t in ALIASES or tu in ALIASES:
-        ysym, name, mkt = ALIASES.get(t) or ALIASES[tu]
+    # 1) 别名表直接命中（同时兼容 BTC_USDT / PAXG_USDT 下划线写法）
+    if t in ALIASES or tu in ALIASES or tu_compact in ALIASES:
+        ysym, name, mkt = ALIASES.get(t) or ALIASES.get(tu) or ALIASES[tu_compact]
         bars, meta = _fetch_yahoo_bars(ysym, force_refresh=force_refresh)
         return dict(query=t, symbol=ysym, name=name, market=mkt, currency=meta.get('currency', 'USD'), bars=bars)
 
-    # 2) 币安股票/ETF 代币（如 KORUBUSDT / VSTBUSDT / LLYBUSDT / PLTRBUSDT -> 自动映射到真实底层美股/ETF 拉取 5+ 年完整日线）
-    if re.fullmatch(r'[A-Z0-9]{2,10}BUSDT', tu) and tu not in NATIVE_B_CRYPTO:
-        underlying = tu[:-5]  # 去掉末尾 BUSDT
-        if underlying in ALIASES:
-            ysym, name, mkt = ALIASES[underlying]
+    # 2) Gate.io 代币化股票/ETF（*ON_USDT / *X_USDT / *G_USDT）与 币安 *BUSDT 自动映射到真实底层证券
+    if re.fullmatch(r'[A-Z0-9]{2,12}_?USDT', tu):
+        base = tu_compact[:-4]
+        if base in GATE_EXPLICIT_UNDERLYING:
+            ysym, name, mkt = GATE_EXPLICIT_UNDERLYING[base]
             bars, meta = _fetch_yahoo_bars(ysym, force_refresh=force_refresh)
             return dict(query=t, symbol=ysym, name=f'{name} (映射 {tu})', market=mkt, currency=meta.get('currency', 'USD'), bars=bars)
-        try:
-            bars, meta = _fetch_yahoo_bars(underlying, force_refresh=force_refresh)
-            if len(bars) >= 200:
-                itype = (meta.get('instrumentType') or '').upper()
-                mkt = '美股ETF' if itype == 'ETF' else '美股'
-                sname = meta.get('shortName') or underlying
-                return dict(query=t, symbol=underlying, name=f'{sname} (映射 {tu})', market=mkt, currency=meta.get('currency', 'USD'), bars=bars)
-        except Exception:
-            pass
+
+        underlying = None
+        if tu_compact.endswith('BUSDT') and tu_compact not in NATIVE_B_CRYPTO and len(base) >= 3:
+            underlying = base[:-1]
+        elif base.endswith('ON') and len(base) >= 4 and base not in NATIVE_ON_CRYPTO:
+            underlying = base[:-2]
+        elif '_' in tu and base.endswith('X') and len(base) >= 3 and base not in NATIVE_X_CRYPTO:
+            underlying = base[:-1]
+        elif '_' in tu and base.endswith('G') and len(base) >= 3 and base not in NATIVE_G_CRYPTO:
+            underlying = base[:-1]
+
+        if underlying:
+            if underlying in ALIASES:
+                ysym, name, mkt = ALIASES[underlying]
+                bars, meta = _fetch_yahoo_bars(ysym, force_refresh=force_refresh)
+                return dict(query=t, symbol=ysym, name=f'{name} (映射 {tu})', market=mkt, currency=meta.get('currency', 'USD'), bars=bars)
+            try:
+                bars, meta = _fetch_yahoo_bars(underlying, force_refresh=force_refresh)
+                if len(bars) >= 200:
+                    itype = (meta.get('instrumentType') or '').upper()
+                    mkt = '美股ETF' if itype == 'ETF' else '美股'
+                    sname = meta.get('shortName') or underlying
+                    return dict(query=t, symbol=underlying, name=f'{sname} (映射 {tu})', market=mkt, currency=meta.get('currency', 'USD'), bars=bars)
+            except Exception:
+                pass
 
     # 3) 6位 A股代码自动补全 .SS / .SZ
     if re.fullmatch(r'\d{6}', tu):
@@ -386,11 +424,12 @@ def resolve_and_fetch(token: str, force_refresh: bool = False) -> dict:
         bars, meta = _fetch_yahoo_bars(ysym, force_refresh=force_refresh)
         return dict(query=t, symbol=ysym, name=meta.get('shortName', ysym), market='港股', currency='HKD', bars=bars)
 
-    # 5) XXXUSDT 自动转为 XXX-USD（若 Yahoo 不足 200 日再尝试底层去除末尾 B 的股票/ETF）
-    if re.fullmatch(r'[A-Z0-9]{2,10}USDT', tu):
-        ysym = tu[:-4] + '-USD'
+    # 5) XXXUSDT / XXX_USDT 自动转为 XXX-USD
+    if re.fullmatch(r'[A-Z0-9]{2,10}_?USDT', tu):
+        base = tu_compact[:-4]
+        ysym = base + '-USD'
         bars, meta = _fetch_yahoo_bars(ysym, force_refresh=force_refresh)
-        return dict(query=t, symbol=ysym, name=tu[:-4], market='加密', currency='USD', bars=bars)
+        return dict(query=t, symbol=ysym, name=base, market='加密', currency='USD', bars=bars)
 
     # 5) 若包含中文，优先使用东方财富实时中文财经搜索（支持任意美股/A股/港股中文名，如美光、阿斯麦、寒武纪、泡泡玛特等）
     if re.search(r'[\u4e00-\u9fa5]', t):
@@ -636,18 +675,21 @@ def simulate_window(
     end_iso: str,
     need_curve: bool = False,
     *,
-    strategy_version: str = 'V3.7',
+    strategy_version: str = 'V3.7.2',
     max_slots: int = DEFAULT_MAX_SLOTS,
     corr_cap: float = DEFAULT_CORR_CAP,
+    crypto_cap: int = 0,
     need_signal: bool = False,
 ) -> dict:
-    """在 [start_iso, end_iso] 区间内运行当前生效版本策略（默认 V3.7）与等权一直持有（无隐形再平衡）。"""
+    """在 [start_iso, end_iso] 区间内运行当前生效版本策略（默认 V3.7.2）与等权一直持有（无隐形再平衡）。"""
     syms = [a['symbol'] for a in assets]
     sym_idx = {s: i for i, s in enumerate(syms)}
     amap = {a['symbol']: a for a in assets}
     n = len(assets)
-    use_v37 = (strategy_version or 'V3.7').strip().upper() != 'V3.6'
+    use_v37 = (strategy_version or 'V3.7.2').strip().upper() != 'V3.6'
     slot_div = min(n, max_slots) if (use_v37 and max_slots and max_slots > 0) else n
+    crypto_set = {a['symbol'] for a in assets if a.get('market') == '加密'}
+    eff_crypto_cap = crypto_cap if (use_v37 and crypto_cap and crypto_cap > 0 and len(crypto_set) < n) else 0
     common_ret_days = (
         sorted(set.intersection(*(set(a['ret_map']) for a in assets)))
         if n > 1 else None
@@ -880,9 +922,10 @@ def simulate_window(
             cov = _cov_matrix(assets, d, use_multi_cov=use_v37, common_days=common_ret_days)
             base_slot = eq_strat / slot_div
 
-            # V3.7+ 动态择优：按动量排名降序筛选，执行槽位上限（含待成交买单）+ 可选相关性去重
+            # V3.7+ 动态择优：按动量排名降序筛选，执行总槽位上限（含待成交买单）+ 加密组席位上限 + 可选相关性去重
             ordered_buy = sorted(want_buy, key=lambda x: ranks.get(x[0], 0.5), reverse=True) if use_v37 else want_buy
             selected_idx = list(held_idx) + [sym_idx[q] for q in pending_buys]
+            crypto_used = sum(1 for k_i in selected_idx if syms[k_i] in crypto_set)
             free_slots = max(0, slot_div - len(selected_idx)) if use_v37 else len(ordered_buy)
 
             accepted = []
@@ -895,6 +938,8 @@ def simulate_window(
                 skip_reason = None
                 if use_v37 and len(accepted) >= free_slots:
                     skip_reason = f'组合持仓槽位已满（上限 {slot_div} 仓）'
+                elif eff_crypto_cap > 0 and s in crypto_set and crypto_used >= eff_crypto_cap:
+                    skip_reason = f'加密组席位已满（上限 {eff_crypto_cap} 席）'
                 elif use_v37 and corr_cap is not None and corr_cap > 0 and n > 1:
                     for k_idx in selected_idx:
                         rho = _pair_corr(cov, j, k_idx)
@@ -923,6 +968,8 @@ def simulate_window(
                 mult = 1.0 + TILT * (ranks.get(s, 0.5) - 0.5)
                 raw_budgets[s] = base_slot * mult * risk_frac
                 selected_idx.append(j)
+                if s in crypto_set:
+                    crypto_used += 1
                 accepted.append(item_b)
 
             requested = sum(raw_budgets.values())
@@ -1026,9 +1073,10 @@ def _run_horizons(
     assets: list[dict],
     title: str,
     *,
-    strategy_version: str = 'V3.7',
+    strategy_version: str = 'V3.7.2',
     max_slots: int = DEFAULT_MAX_SLOTS,
     corr_cap: float = DEFAULT_CORR_CAP,
+    crypto_cap: int = 0,
 ) -> dict:
     """对单标的或组合运行近 1、2、3、5 年动态滚动回测，并从最长连续窗口提取最新实时操作信号。"""
     ready_dates = [a['first_ready'] for a in assets if a['first_ready']]
@@ -1066,7 +1114,7 @@ def _run_horizons(
         row = simulate_window(
             assets, actual_start, end_iso, need_curve=True,
             strategy_version=strategy_version, max_slots=max_slots, corr_cap=corr_cap,
-            need_signal=want_sig,
+            crypto_cap=crypto_cap, need_signal=want_sig,
         )
         if want_sig:
             latest_signals = row.pop('current_signals', [])
@@ -1078,7 +1126,7 @@ def _run_horizons(
         row = simulate_window(
             assets, min_start, end_iso, need_curve=True,
             strategy_version=strategy_version, max_slots=max_slots, corr_cap=corr_cap,
-            need_signal=True,
+            crypto_cap=crypto_cap, need_signal=True,
         )
         latest_signals = row.pop('current_signals', [])
         best_curve = row['curve']
@@ -1099,10 +1147,11 @@ def _run_horizons(
 
 
 def run_backtest_query(raw_query: str, force_refresh: bool = False) -> dict:
-    """主入口：自动同步当前生效策略版本（如 V3.7），返回各标的当前操作建议 + 近 1/2/3/5 年滚动回测对比。"""
+    """主入口：自动同步当前生效策略版本（如 V3.7.2），返回各标的当前操作建议 + 近 1/2/3/5 年滚动回测对比。"""
     cfg = Config.from_env(reload_env=True)
-    stag = cfg.strategy_version or 'V3.7'
+    stag = cfg.strategy_version or 'V3.7.2'
     max_slots = cfg.max_slots
+    crypto_cap = cfg.crypto_cap
     corr_cap = cfg.corr_cap
 
     tokens = parse_user_tokens(raw_query)
@@ -1149,7 +1198,7 @@ def run_backtest_query(raw_query: str, force_refresh: bool = False) -> dict:
     singles = [
         _run_horizons(
             [a], f"{a['name']} ({a['symbol']})",
-            strategy_version=stag, max_slots=max_slots, corr_cap=corr_cap,
+            strategy_version=stag, max_slots=max_slots, corr_cap=corr_cap, crypto_cap=0,
         )
         for a in assets
     ]
@@ -1158,7 +1207,7 @@ def run_backtest_query(raw_query: str, force_refresh: bool = False) -> dict:
         combo_title = ' + '.join(a['name'] for a in assets)
         combined = _run_horizons(
             assets, f'动态组合：{combo_title}',
-            strategy_version=stag, max_slots=max_slots, corr_cap=corr_cap,
+            strategy_version=stag, max_slots=max_slots, corr_cap=corr_cap, crypto_cap=crypto_cap,
         )
 
     # 顶层当前操作建议：多标的时给出组合视角（含去重/槽位状态），单标的直接给出单标的建议
@@ -1179,8 +1228,9 @@ def run_backtest_query(raw_query: str, force_refresh: bool = False) -> dict:
 
     latest_end = min(a['dates'][-1] for a in assets)
     corr_desc = f'ρ<{corr_cap:.2f} 去重' if (corr_cap is not None and corr_cap > 0) else '多周期协方差柔性控仓'
+    ccap_desc = f' · 加密≤{crypto_cap}席' if (crypto_cap and crypto_cap > 0) else ''
     strat_desc = (
-        f'{stag}（动态跨资产池 · 多周期协方差 20/60/120 · 最多持 {max_slots} 仓 · {corr_desc} · MA200 + 3×ATR入场 / 4×ATR锁定止损）'
+        f'{stag}（动态跨资产池 · 多周期协方差 20/60/120 · 最多持 {max_slots} 仓{ccap_desc} · {corr_desc} · MA200 + 3×ATR入场 / 4×ATR锁定止损）'
         if stag != 'V3.6'
         else 'V3.6（统一现金池 + 相对强度分配 + MA200 + 3×ATR入场 / 4×ATR锁定止损 + 40%波动上限）'
     )
@@ -1188,6 +1238,7 @@ def run_backtest_query(raw_query: str, force_refresh: bool = False) -> dict:
         query=raw_query.strip(),
         strategy_tag=stag,
         max_slots=max_slots,
+        crypto_cap=crypto_cap,
         corr_cap=corr_cap,
         strategy=strat_desc,
         fee_one_way=ONE_WAY_FEE,

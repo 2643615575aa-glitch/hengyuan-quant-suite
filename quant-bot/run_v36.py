@@ -8,6 +8,7 @@
 """
 import argparse
 import csv
+from contextlib import nullcontext
 from dataclasses import replace
 from datetime import date, datetime, timezone
 import json
@@ -16,6 +17,7 @@ from pathlib import Path
 from binance_client import BinanceSpotClient
 from config import BOT_DIR, Config
 from dedicated_proxy import dedicated_binance_proxy
+from gate_client import GateSpotClient
 from market_data import get_daily_bars_and_spot
 from notifier import push_notifications, save_report
 from strategy_v31 import compute_indicators
@@ -134,25 +136,36 @@ def execute_live(client: BinanceSpotClient, st: PortfolioState, sells, buys, cfg
     return fills, skips
 
 
+def build_exchange_client(cfg: Config):
+    if cfg.exchange == 'gate':
+        return GateSpotClient(
+            cfg.gate_base_url, cfg.gate_api_key, cfg.gate_api_secret,
+            cfg.https_proxy, account=cfg.gate_account,
+        )
+    return BinanceSpotClient(cfg.binance_base_url, cfg.api_key, cfg.api_secret, cfg.https_proxy)
+
+
 def test_binance_connection(cfg: Config):
-    client = BinanceSpotClient(cfg.binance_base_url, cfg.api_key, cfg.api_secret, cfg.https_proxy)
-    corr_txt = f'ρ<{cfg.corr_cap:.2f}' if cfg.corr_cap > 0 else '关闭硬去重'
-    print(f'策略版本: {cfg.strategy_version} 动态跨资产池（最多持 {cfg.max_slots} 仓 · {corr_txt} · 多周期协方差）')
-    print(f'测试节点: {cfg.binance_base_url}  代理: {cfg.https_proxy or "系统默认"}')
-    print(f'监控币种 ({len(cfg.symbols)}个): {", ".join(cfg.symbols)}')
+    client = build_exchange_client(cfg)
+    corr_txt = f'ρ<{cfg.corr_cap:.2f}' if cfg.corr_cap > 0 else '多周期协方差柔性控仓'
+    ccap_txt = f' · 加密≤{cfg.crypto_cap}席' if cfg.crypto_cap > 0 else ''
+    base_url = cfg.gate_base_url if cfg.exchange == 'gate' else cfg.binance_base_url
+    print(f'交易所: {cfg.exchange_label} ({cfg.exchange}) | 策略版本: {cfg.strategy_version} 动态跨资产池（最多持 {cfg.max_slots} 仓{ccap_txt} · {corr_txt}）')
+    print(f'测试节点: {base_url}  代理: {cfg.https_proxy or "直连/系统默认"}')
+    print(f'监控标的 ({len(cfg.symbols)}个): {", ".join(cfg.symbols)}')
     print(f'资金配置: 现金池 {cfg.initial_capital_usdt:,.2f} USDT | 单笔上限 {cfg.max_single_order_usdt:,.2f} USDT | 实盘开关: {"已开启" if cfg.is_live_armed else "关闭(安全)"}')
     client.ping()
     st_ms = client.server_time_ms()
     print(f'[OK] 公共行情连通 | 服务器时间 {st_ms}')
     for sym in cfg.symbols:
         bars, px, src = get_daily_bars_and_spot(client, sym, allow_fallback=False)
-        print(f'  [行情OK] {sym:10s} 现价 {fmt_px(px):>10s} | 日K {len(bars)} 根 (最新 {bars[-1][0]}, 源:{src})')
-    if cfg.api_key and cfg.api_secret:
+        print(f'  [行情OK] {sym:12s} 现价 {fmt_px(px):>10s} | 日K {len(bars)} 根 (最新 {bars[-1][0]}, 源:{src})')
+    if cfg.active_api_key and cfg.active_api_secret:
         bal = client.get_free_balances()
         print(f'[OK] API 签名与 IP 白名单认证通过 | 现货可用 USDT: {bal.get("USDT", 0.0):,.2f}')
         for sym in cfg.symbols:
             client.market_buy_usdt(sym, 20.0, f'V37_TEST_{sym}', test_only=True)
-            print(f'  [下单测试OK] {sym} (/api/v3/order/test 通过，未产生真实成交)')
+            print(f'  [下单前校验OK] {sym} (只读校验通过，未产生真实成交)')
 
 
 def run_once(cfg: Config, status_only: bool = False):
@@ -161,7 +174,7 @@ def run_once(cfg: Config, status_only: bool = False):
         print('[安全拦截] LIVE_TRADING=true 但未同时满足 LIVE_CONFIRM 与 API 密钥，已降级为模拟盘！')
 
     mode_label = 'LIVE 实盘' if live else ('STATUS 只读' if status_only else 'PAPER 模拟盘')
-    client = BinanceSpotClient(cfg.binance_base_url, cfg.api_key, cfg.api_secret, cfg.https_proxy)
+    client = build_exchange_client(cfg)
     st = load_or_init_state(cfg)
     syms = list(cfg.symbols)
     today_utc = datetime.now(timezone.utc).date()
@@ -210,14 +223,14 @@ def run_once(cfg: Config, status_only: bool = False):
     if first_init:
         for s in syms:
             st.coins[s].ref = mkt[s][0]
-        _, _, _, views, _ = decide_v37(st, mkt, ranks, cov, syms, cfg.est_one_way_fee, max_slots=cfg.max_slots, corr_cap=cfg.corr_cap)
+        _, _, _, views, _ = decide_v37(st, mkt, ranks, cov, syms, cfg.est_one_way_fee, max_slots=cfg.max_slots, corr_cap=cfg.corr_cap, crypto_cap=cfg.crypto_cap)
         for s in syms:
             views[s].action = 'INIT_WATCH'
             views[s].reason = f'首次初始化参考价（{views[s].reason}）'
         if not status_only:
             st.last_processed_day = report_day
     elif already_done:
-        _, _, _, views, _ = decide_v37(st, mkt, ranks, cov, syms, cfg.est_one_way_fee, max_slots=cfg.max_slots, corr_cap=cfg.corr_cap)
+        _, _, _, views, _ = decide_v37(st, mkt, ranks, cov, syms, cfg.est_one_way_fee, max_slots=cfg.max_slots, corr_cap=cfg.corr_cap, crypto_cap=cfg.crypto_cap)
         for s in syms:
             views[s].action = 'INIT_WATCH' if s in newly_added else 'ALREADY_DONE'
             views[s].reason = '新增标的已初始化参考价' if s in newly_added else '今日已处理，跳过防重'
@@ -241,7 +254,7 @@ def run_once(cfg: Config, status_only: bool = False):
 
         new_st, sells, buys, views, scale_k = decide_v37(
             st, mkt, ranks, cov, syms, cfg.est_one_way_fee,
-            max_slots=cfg.max_slots, corr_cap=cfg.corr_cap,
+            max_slots=cfg.max_slots, corr_cap=cfg.corr_cap, crypto_cap=cfg.crypto_cap,
         )
         if circuit_tripped and buys:
             for s, _, _, _ in buys:
@@ -280,12 +293,13 @@ def run_once(cfg: Config, status_only: bool = False):
 
     # 4. 生成报告与推送
     corr_txt = f'ρ<{cfg.corr_cap:.2f} · 多周期协方差' if cfg.corr_cap > 0 else '多周期协方差柔性控仓'
+    ccap_txt = f' · 加密≤{cfg.crypto_cap}席' if cfg.crypto_cap > 0 else ''
     lines = [
         f'# {cfg.strategy_version} 每日信号与账户报告（{report_day}）',
         '',
         f'- 运行模式：**{mode_label}** | 行情源：`{", ".join(sorted(sources))}`',
         f'- 统一现金池净值：**{total_eq:,.2f} USDT**（现金 {st.cash:,.2f}，初始 {cfg.initial_capital_usdt:,.2f}，收益 {total_eq / cfg.initial_capital_usdt - 1:+.2%}，回撤 {cur_dd:.2%}）',
-        f'- 持仓槽位：{pos_cnt} / {min(len(syms), cfg.max_slots)}（候选池 {len(syms)} 标的 · {corr_txt}） | 今日成交：{len(fills)} 笔'
+        f'- 持仓槽位：{pos_cnt} / {min(len(syms), cfg.max_slots)}（候选池 {len(syms)} 标的{ccap_txt} · {corr_txt}） | 今日成交：{len(fills)} 笔'
         + (f' | 新仓协方差缩放：{scale_k:.2f}' if scale_k is not None else '')
         + (' | **已触发回撤熔断**' if circuit_tripped else ''),
         '',
@@ -330,18 +344,18 @@ def run_once(cfg: Config, status_only: bool = False):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--status', action='store_true', help='只读查看状态，不写入账本或下单')
-    parser.add_argument('--test-binance', action='store_true', help='测试币安 API 连通性与下单测试接口')
+    parser.add_argument('--test-binance', '--test-exchange', dest='test_exchange', action='store_true', help='测试交易所 API 连通性与下单前校验（不发真单）')
     parser.add_argument('--test-notify', action='store_true', help='发送一条测试通知')
     args = parser.parse_args()
     cfg = Config.from_env()
     if args.test_notify:
-        sent = push_notifications(cfg, 'V3.6 机器人推送测试', 'V3.6 每日 08:10 自动报告推送通道正常！')
+        sent = push_notifications(cfg, f'{cfg.strategy_version} 机器人推送测试', f'{cfg.strategy_version} 每日 08:10 自动报告推送通道正常！')
         print('[OK] 已发送测试通知到:' if sent else '[提示] 未配置推送通道', ', '.join(sent))
         return
 
     with dedicated_binance_proxy(cfg.https_proxy) as proxy_url:
         run_cfg = replace(cfg, https_proxy=proxy_url)
-        if args.test_binance:
+        if args.test_exchange:
             test_binance_connection(run_cfg)
         else:
             run_once(run_cfg, status_only=args.status)

@@ -33,15 +33,40 @@ NATIVE_B_CRYPTO = {
     'BNBUSDT', 'SHIBUSDT', 'ARBUSDT', 'CKBUSDT', 'DGBUSDT', 'TRBUSDT',
     'PHBUSDT', 'MOBUSDT', 'VIBUSDT', 'AMBUSDT', 'BBUSDT', 'YBUSDT',
 }
+# Gate.io 原生加密币（以 ON / X / G 结尾，防止误当成代币化股票剥离后缀）
+NATIVE_ON_CRYPTO = {'TON', 'AEON', 'ANON', 'AUCTION', 'BOSON', 'COMMON', 'ELON', 'LEGION', 'MON', 'HOLDSTATION', 'XCN', 'BON'}
+NATIVE_X_CRYPTO = {'AVAX', 'DYDX', 'CFX', 'GMX', 'STX', 'TRX', 'IMX', 'SNX', 'ALCX', 'FXS', 'FLUX', 'FRAX', 'WAXP', 'ADX', 'ACX', 'BTX', 'CHEX', 'ELX', 'GMRX', 'FOREX', 'CODEX', 'EDGEX', 'BDX', 'BOX', 'GHX'}
+NATIVE_G_CRYPTO = {'PAXG', 'AGLD', 'OG', 'YGG', 'OMG', 'ONG', 'CFG', 'ERG', 'BTG', 'DOG', 'GOG', 'ARG', 'DAG', 'BELONG', 'GOMINING'}
+
+GATE_EXPLICIT_MAP = {
+    'SKHYON': '000660.KS', 'SKHYG': '000660.KS', 'SKHYNIXG': '000660.KS',
+    'BRKBG': 'BRK-B', 'BRKBON': 'BRK-B', 'BRKBX': 'BRK-B',
+    'TENCENTG': '0700.HK', 'XIAOMIG': '1810.HK', 'POPMARTG': '9992.HK',
+    'XAUT': 'GC=F',
+}
 
 
 def resolve_backfill_yahoo(symbol: str) -> str | None:
-    """将任意币安 *BUSDT 股票/ETF 代币自动解析为对应的 Yahoo 底层证券代码（用于上市前历史补齐）。"""
+    """将币安 *BUSDT 与 Gate.io *ON_USDT / *X_USDT / *G_USDT 股票/ETF 代币自动解析为 Yahoo 底层代码。"""
     su = symbol.strip().upper()
-    if su in BACKFILL_YAHOO_MAP:
-        return BACKFILL_YAHOO_MAP[su]
-    if su.endswith('BUSDT') and len(su) >= 7 and su not in NATIVE_B_CRYPTO:
-        return su[:-5]
+    compact = su.replace('_', '')
+    if compact in BACKFILL_YAHOO_MAP:
+        return BACKFILL_YAHOO_MAP[compact]
+    if compact.endswith('BUSDT') and len(compact) >= 7 and compact not in NATIVE_B_CRYPTO:
+        return compact[:-5]
+    if compact.endswith('USDT') and len(compact) > 5:
+        base = compact[:-4]
+        if base in GATE_EXPLICIT_MAP:
+            return GATE_EXPLICIT_MAP[base]
+        # Gate Ondo (*ON_USDT)
+        if base.endswith('ON') and len(base) >= 4 and base not in NATIVE_ON_CRYPTO:
+            return base[:-2]
+        # Gate xStocks (*X_USDT)
+        if base.endswith('X') and len(base) >= 3 and base not in NATIVE_X_CRYPTO and '_' in su:
+            return base[:-1]
+        # Gate Stock Tokens (*G_USDT)
+        if base.endswith('G') and len(base) >= 3 and base not in NATIVE_G_CRYPTO and '_' in su:
+            return base[:-1]
     return None
 
 
@@ -96,37 +121,71 @@ def _fetch_yahoo_raw_daily(yahoo_symbol: str, days: int = 340, *, use_adj: bool 
 
 
 def fetch_yahoo_completed_daily(binance_symbol: str, days: int = 320):
-    """仅用于模拟盘降级读取公开日线（如 BTCUSDT -> BTC-USD，或任意 *BUSDT -> 底层证券），自动丢弃未收盘 UTC 当日。"""
+    """仅用于模拟盘降级读取公开日线（兼容 BTCUSDT / BTC_USDT / *BUSDT / Gate *ON_USDT/*X_USDT/*G_USDT）。"""
     ysym = resolve_backfill_yahoo(binance_symbol)
     if ysym:
         return _fetch_yahoo_raw_daily(ysym, days=days, use_adj=True)
-    if not binance_symbol.endswith('USDT'):
+    compact = binance_symbol.strip().upper().replace('_', '')
+    if not compact.endswith('USDT'):
         raise ValueError(f'Unsupported symbol for Yahoo fallback: {binance_symbol}')
-    return _fetch_yahoo_raw_daily(binance_symbol[:-4] + '-USD', days=days, use_adj=False)
+    return _fetch_yahoo_raw_daily(compact[:-4] + '-USD', days=days, use_adj=False)
 
 
 def _backfill_prelisting(binance_bars, yahoo_symbol: str, target_len: int = 220, proxy_url: str = ''):
     """用底层美股复权日线补齐币安上市前的历史日线，美股周末/休市按前收盘平盘填充以对齐 7x24 日历。"""
     first_bn_day = binance_bars[0][0]
     cache_path = PRELIST_CACHE_DIR / f'prelist_{yahoo_symbol}.json'
+    need_days = max(0, target_len - len(binance_bars)) + 20
+    need_start = (date.fromisoformat(first_bn_day) - timedelta(days=need_days)).isoformat()
     y_rows = None
-    try:
-        y_rows = _fetch_yahoo_raw_daily(yahoo_symbol, days=400, use_adj=True, proxy_url=proxy_url)
-        PRELIST_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        cache_path.write_text(json.dumps(y_rows), encoding='utf-8')
-    except Exception:
-        if cache_path.exists():
-            y_rows = [tuple(x) for x in json.loads(cache_path.read_text(encoding='utf-8'))]
-        else:
-            # 若回测实验室已有同标的日线缓存，也可安全复用上市前历史
-            lab_cache = PRELIST_CACHE_DIR / f'{yahoo_symbol}.json'
-            if lab_cache.exists():
-                y_rows = [tuple(x) for x in json.loads(lab_cache.read_text(encoding='utf-8')).get('bars', [])]
+    # 上市前历史日线为已定型历史数据：本地缓存若已覆盖 [need_start, first_bn_day] 则毫秒级复用，避免每次刷新重复请求 Yahoo
+    if cache_path.exists():
+        try:
+            cached = [tuple(x) for x in json.loads(cache_path.read_text(encoding='utf-8'))]
+            if cached and cached[0][0] <= need_start and cached[-1][0] >= first_bn_day:
+                y_rows = cached
+        except Exception:
+            y_rows = None
+    if y_rows is None:
+        try:
+            y_rows = _fetch_yahoo_raw_daily(yahoo_symbol, days=400, use_adj=True, proxy_url=proxy_url)
+            PRELIST_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            cache_path.write_text(json.dumps(y_rows), encoding='utf-8')
+        except Exception:
+            if cache_path.exists():
+                y_rows = [tuple(x) for x in json.loads(cache_path.read_text(encoding='utf-8'))]
             else:
-                raise
-    y_map = {r[0]: r for r in y_rows if r[0] < first_bn_day}
+                # 若回测实验室已有同标的日线缓存，也可安全复用上市前历史
+                lab_cache = PRELIST_CACHE_DIR / f'{yahoo_symbol}.json'
+                if lab_cache.exists():
+                    y_rows = [tuple(x) for x in json.loads(lab_cache.read_text(encoding='utf-8')).get('bars', [])]
+                else:
+                    raise
+    y_all = {r[0]: r for r in y_rows}
+    y_map = {d: r for d, r in y_all.items() if d < first_bn_day}
     if not y_map:
         raise RuntimeError(f'无法获取 {yahoo_symbol} 上市前历史用于补齐')
+
+    # 自动汇率/面值接缝对齐（关键！例如 9992.HK/1810.HK 为港币 HKD，000660.KS 为韩元 KRW，而币安代币为 USDT 计价）
+    overlaps = [
+        b[4] / y_all[b[0]][4]
+        for b in binance_bars[:5]
+        if b[0] in y_all and y_all[b[0]][4] > 0 and b[4] > 0
+    ]
+    if overlaps:
+        overlaps.sort()
+        fx_scale = overlaps[len(overlaps) // 2]
+    else:
+        prev_y_day = max(y_map)
+        seam_y = y_map[prev_y_day][4]
+        seam_bn = binance_bars[0][1]
+        fx_scale = (seam_bn / seam_y) if (seam_y > 0 and seam_bn > 0) else 1.0
+    # 若与 1.0 差距超过 8%（如港币 ~0.128、韩元 ~0.0007 或拆股差异），则按接缝中位比例无缝缩放历史 K 线至 USDT 刻度
+    if abs(fx_scale - 1.0) > 0.08:
+        y_map = {
+            d: (d, r[1] * fx_scale, r[2] * fx_scale, r[3] * fx_scale, r[4] * fx_scale)
+            for d, r in y_map.items()
+        }
 
     # 按自然日连续回填至 first_bn_day 前一天，确保与加密 7x24 日历严格无缺口
     need_days = max(0, target_len - len(binance_bars)) + 20
@@ -163,17 +222,18 @@ def get_daily_bars_and_spot(client, symbol: str, *, allow_fallback: bool = True)
         try:
             bars = client.get_completed_daily_klines(symbol, limit=280)
             spot = client.get_price(symbol)
+            ex_name = 'gate' if client.__class__.__name__.startswith('Gate') else 'binance'
             if len(bars) >= 210:
-                return bars, spot, 'binance'
+                return bars, spot, ex_name
             yahoo_sym = resolve_backfill_yahoo(symbol)
             if yahoo_sym and len(bars) >= 5:
                 px_url = getattr(client, 'https_proxy', '') or ''
                 merged = _backfill_prelisting(bars, yahoo_sym, target_len=220, proxy_url=px_url)
-                return merged, spot, 'binance+prelist_backfill'
-            raise RuntimeError(f'Binance K线不足 ({len(bars)})')
+                return merged, spot, f'{ex_name}+prelist_backfill'
+            raise RuntimeError(f'{ex_name} K线不足 ({len(bars)})')
         except Exception as binance_err:
             if not allow_fallback:
-                raise RuntimeError(f'实盘模式禁止降级，币安行情获取失败: {binance_err}') from binance_err
+                raise RuntimeError(f'实盘模式禁止降级，交易所行情获取失败: {binance_err}') from binance_err
             if '451' in str(binance_err) or 'ProxyError' in str(binance_err):
                 _BINANCE_BLOCKED_IN_SESSION = True
     bars = fetch_yahoo_completed_daily(symbol, days=320)

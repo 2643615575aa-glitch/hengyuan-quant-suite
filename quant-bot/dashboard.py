@@ -7,9 +7,10 @@
 - GET /api/report?day=  -> 读取指定日期的 Markdown 报告原文
 """
 import argparse
+from contextlib import nullcontext
 import csv
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -21,6 +22,7 @@ from backtest_lab import run_backtest_query
 from binance_client import BinanceSpotClient
 from config import BOT_DIR, Config
 from dedicated_proxy import dedicated_binance_proxy
+from gate_client import GateSpotClient
 from market_data import get_daily_bars_and_spot
 from strategy_v31 import compute_indicators
 from strategy_v36 import (
@@ -30,7 +32,7 @@ from strategy_v36 import (
     PortfolioState,
     strength_at,
 )
-from strategy_v37 import decide_v37, multi_cov_at
+from strategy_v37 import decide_v37, is_crypto_symbol, multi_cov_at
 
 WEB_DIR = BOT_DIR / 'web'
 STATE_PATH = BOT_DIR / 'state_v36.json'
@@ -43,11 +45,31 @@ SNAPSHOT_CACHE = BOT_DIR / 'web_snapshot.json'
 _LOCK = threading.Lock()
 
 
+def _today_bjt() -> str:
+    return datetime.now(timezone(timedelta(hours=8))).date().isoformat()
+
+
 def _read_csv(path: Path):
     if not path.exists():
         return []
     with path.open(encoding='utf-8-sig') as f:
         return list(csv.DictReader(f))
+
+
+def _realized_pnl_by_symbol(trade_rows) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for r in trade_rows:
+        side = (r.get('side') or '').upper()
+        if 'BUY' in side:
+            continue
+        sym = (r.get('symbol') or '').upper()
+        if not sym:
+            continue
+        try:
+            out[sym] = out.get(sym, 0.0) + float(r.get('pnl_usdt') or 0.0)
+        except ValueError:
+            pass
+    return out
 
 
 def _fetch_live_snapshot(cfg: Config) -> dict:
@@ -59,14 +81,18 @@ def _fetch_live_snapshot(cfg: Config) -> dict:
     bars_map, spot_map, sources = {}, {}, set()
     with dedicated_binance_proxy(cfg.https_proxy) as proxy_url:
         run_cfg = replace(cfg, https_proxy=proxy_url)
-        cli = BinanceSpotClient(run_cfg.binance_base_url, run_cfg.api_key, run_cfg.api_secret, run_cfg.https_proxy)
+        cli = (
+            GateSpotClient(run_cfg.gate_base_url, run_cfg.gate_api_key, run_cfg.gate_api_secret, run_cfg.https_proxy, account=run_cfg.gate_account)
+            if run_cfg.exchange == 'gate'
+            else BinanceSpotClient(run_cfg.binance_base_url, run_cfg.api_key, run_cfg.api_secret, run_cfg.https_proxy)
+        )
         for s in syms:
             bars, spot, src = get_daily_bars_and_spot(cli, s, allow_fallback=not run_cfg.is_live_armed)
             bars_map[s] = bars
             spot_map[s] = spot
             sources.add(src)
         real_usdt = None
-        if run_cfg.api_key and run_cfg.api_secret:
+        if run_cfg.active_api_key and run_cfg.active_api_secret:
             try:
                 bal = cli.get_free_balances()
                 real_usdt = bal.get('USDT', 0.0)
@@ -96,9 +122,10 @@ def _fetch_live_snapshot(cfg: Config) -> dict:
 
     _, _, _, views, _ = decide_v37(
         st, mkt, ranks, cov, syms, cfg.est_one_way_fee,
-        max_slots=cfg.max_slots, corr_cap=cfg.corr_cap,
+        max_slots=cfg.max_slots, corr_cap=cfg.corr_cap, crypto_cap=cfg.crypto_cap,
     )
 
+    today_bjt = _today_bjt()
     coin_cards = []
     for s in syms:
         c, ma, a20 = mkt[s]
@@ -111,17 +138,29 @@ def _fetch_live_snapshot(cfg: Config) -> dict:
         reb_trigger = ref_base + ENTRY_K * a20
         buy_trigger = max(ma, reb_trigger)
         need_pct = (buy_trigger / spot - 1.0) if spot > 0 else 0.0
+        planned_sell_trigger = round(buy_trigger * max(0.0, 1.0 - width), 6)
         trimmed = trimmed_map[s]
         spark = [round(b[4], 6) for b in trimmed[-14:]] + [round(spot, 6)]
+        tail_180 = trimmed[-180:]
+        series_dates = [b[0] for b in tail_180]
+        series_closes = [round(b[4], 6) for b in tail_180]
+        if not series_dates or series_dates[-1] < today_bjt:
+            series_dates.append(today_bjt)
+            series_closes.append(round(spot, 6))
+        else:
+            series_closes[-1] = round(spot, 6)
         chg_1d = (spot / c - 1.0) if c > 0 else 0.0
         chg_7d = (spot / trimmed[-8][4] - 1.0) if len(trimmed) >= 8 and trimmed[-8][4] > 0 else 0.0
         coin_cards.append(dict(
             symbol=s,
+            is_crypto=is_crypto_symbol(s),
             spot=spot,
             close=c,
             chg_1d=chg_1d,
             chg_7d=chg_7d,
             spark=spark,
+            series_dates=series_dates,
+            series_closes=series_closes,
             ma200=ma,
             ma_gap=spot / ma - 1.0,
             atr20=a20,
@@ -133,15 +172,23 @@ def _fetch_live_snapshot(cfg: Config) -> dict:
             position_usdt=cs.qty * spot,
             locked_stop=cs.stop,
             entry_price=cs.entry_price,
+            entry_day=cs.entry_day,
+            entry_cost=cs.entry_cost,
             ref_price=cs.ref,
             buy_trigger=buy_trigger,
             need_pct=need_pct,
+            planned_sell_trigger=planned_sell_trigger,
+            sell_trigger=cs.stop if (cs.qty > 0 and cs.stop > 0) else planned_sell_trigger,
+            sell_drop_pct=((cs.stop / spot - 1.0) if (cs.qty > 0 and cs.stop > 0 and spot > 0) else -width),
             action=views[s].action,
             reason=views[s].reason,
         ))
 
     snap = dict(
         fetched_at=datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+        fetched_day=today_bjt,
+        strategy_version=cfg.strategy_version,
+        crypto_cap=cfg.crypto_cap,
         latest_bar_day=latest_day,
         sources=sorted(sources),
         real_exchange_usdt=real_usdt,
@@ -155,6 +202,7 @@ def build_payload(force_refresh: bool = False) -> dict:
     cfg = Config.from_env(reload_env=True)
     st = (PortfolioState.from_dict(json.loads(STATE_PATH.read_text(encoding='utf-8')))
           if STATE_PATH.exists() else PortfolioState(cash=cfg.initial_capital_usdt))
+    today_bjt = _today_bjt()
 
     snap = None
     if force_refresh or not SNAPSHOT_CACHE.exists():
@@ -163,24 +211,96 @@ def build_payload(force_refresh: bool = False) -> dict:
     else:
         try:
             snap = json.loads(SNAPSHOT_CACHE.read_text(encoding='utf-8'))
-            # 若已有更新的收盘日线、标的配置变化或缺少走势数组，自动刷新一次
+            # 若跨日、已有更新的收盘日线、标的池/策略版本变化、或缺少可选曲线字段，自动刷新
             snap_syms = [c['symbol'] for c in snap.get('coins', [])]
-            has_spark = all('spark' in c for c in snap.get('coins', []))
-            if not has_spark or snap_syms != list(cfg.symbols) or (st.last_processed_day and snap.get('latest_bar_day', '') < st.last_processed_day):
+            has_fields = all(
+                'spark' in c and 'series_closes' in c and 'planned_sell_trigger' in c
+                for c in snap.get('coins', [])
+            )
+            stale = (
+                not has_fields
+                or snap_syms != list(cfg.symbols)
+                or snap.get('fetched_day') != today_bjt
+                or snap.get('strategy_version') != cfg.strategy_version
+                or snap.get('crypto_cap') != cfg.crypto_cap
+                or (st.last_processed_day and snap.get('latest_bar_day', '') < st.last_processed_day)
+            )
+            if stale:
                 with _LOCK:
                     snap = _fetch_live_snapshot(cfg)
         except Exception:
             with _LOCK:
                 snap = _fetch_live_snapshot(cfg)
 
-    spot_by_sym = {c['symbol']: c['spot'] for c in snap['coins']}
-    pos_val = sum(st.coins[s].qty * spot_by_sym.get(s, 0.0) for s in cfg.symbols if s in st.coins)
+    equity_rows = _read_csv(EQUITY_CSV)
+    raw_trades = _read_csv(TRADES_CSV)
+    trade_rows = list(reversed(raw_trades))
+    realized_by_sym = _realized_pnl_by_symbol(raw_trades)
+
+    # 每次请求都直接叠加最新 state_v36.json 持仓/止损与成交盈亏，保证持仓一变页面立刻反应
+    unrealized_total = 0.0
+    pos_val = 0.0
+    for c in snap.get('coins', []):
+        s = c['symbol']
+        spot = float(c.get('spot') or 0.0)
+        cs = st.coins.get(s)
+        qty = float(cs.qty) if cs else 0.0
+        entry_price = float(cs.entry_price) if cs else 0.0
+        entry_day = (cs.entry_day or '') if cs else ''
+        entry_cost = float(cs.entry_cost) if cs else 0.0
+        if qty > 0 and entry_cost <= 0 and entry_price > 0:
+            entry_cost = qty * entry_price
+        locked_stop = float(cs.stop) if cs else 0.0
+        val = qty * spot
+        pos_val += val
+        unr = (val - entry_cost) if (qty > 0 and entry_cost > 0) else 0.0
+        unr_pct = (val / entry_cost - 1.0) if (qty > 0 and entry_cost > 0) else 0.0
+        unrealized_total += unr
+        realized = realized_by_sym.get(s, 0.0)
+        planned_stop = float(c.get('planned_sell_trigger') or 0.0)
+        width = float(c.get('stop_width') or 0.0)
+        c['is_crypto'] = is_crypto_symbol(s)
+        c['qty'] = qty
+        c['position_usdt'] = round(val, 2)
+        c['entry_price'] = entry_price
+        c['entry_day'] = entry_day
+        c['entry_cost'] = round(entry_cost, 2)
+        c['locked_stop'] = locked_stop
+        c['sell_trigger'] = locked_stop if (qty > 0 and locked_stop > 0) else planned_stop
+        c['sell_drop_pct'] = ((locked_stop / spot - 1.0) if (qty > 0 and locked_stop > 0 and spot > 0) else -width)
+        c['unrealized_pnl_usdt'] = round(unr, 2)
+        c['unrealized_pnl_pct'] = unr_pct
+        c['realized_pnl_usdt'] = round(realized, 2)
+        c['holding_status'] = (
+            'holding' if qty > 0
+            else ('vol_blocked' if c.get('vol_blocked') else ('buy_signal' if c.get('action') == 'BUY' else 'flat'))
+        )
+
     total_eq = st.cash + pos_val
     peak = max(st.peak_equity, total_eq, cfg.initial_capital_usdt)
     dd = total_eq / peak - 1.0 if peak > 0 else 0.0
+    realized_total = round(sum(realized_by_sym.values()), 2)
+    total_pnl_usdt = round(total_eq - cfg.initial_capital_usdt, 2)
 
-    equity_rows = _read_csv(EQUITY_CSV)
-    trade_rows = list(reversed(_read_csv(TRADES_CSV)))
+    # 实时把当日最新账户净值追加到曲线末尾，保证曲线永远反映当下持仓和价格
+    live_eq_rows = list(equity_rows)
+    if not live_eq_rows or live_eq_rows[-1].get('day') != today_bjt:
+        live_eq_rows.append({
+            'day': today_bjt,
+            'equity_usdt': f'{total_eq:.2f}',
+            'cash_usdt': f'{st.cash:.2f}',
+            'positions_usdt': f'{pos_val:.2f}',
+            'is_live': True,
+        })
+    else:
+        live_eq_rows[-1] = {
+            **live_eq_rows[-1],
+            'equity_usdt': f'{total_eq:.2f}',
+            'cash_usdt': f'{st.cash:.2f}',
+            'positions_usdt': f'{pos_val:.2f}',
+            'is_live': True,
+        }
+
     reports = sorted([p.stem for p in REPORTS_DIR.glob('*.md')], reverse=True) if REPORTS_DIR.exists() else []
     report_contents = {
         day: (REPORTS_DIR / f'{day}.md').read_text(encoding='utf-8')
@@ -192,11 +312,15 @@ def build_payload(force_refresh: bool = False) -> dict:
         log_tail = '\n'.join(lines[-80:])
 
     slot_cap = min(len(cfg.symbols), cfg.max_slots)
+    ccap_txt = f' · 加密≤{cfg.crypto_cap}席' if cfg.crypto_cap > 0 else ''
     corr_txt = f'ρ<{cfg.corr_cap:.2f} · 多周期协方差' if cfg.corr_cap > 0 else '多周期协方差柔性控仓'
     return dict(
-        version=f'{cfg.strategy_version} 动态跨资产池（{len(cfg.symbols)}选{slot_cap} · {corr_txt}）',
+        version=f'{cfg.strategy_version} 动态跨资产池（{len(cfg.symbols)}选{slot_cap}{ccap_txt} · {corr_txt}）',
+        exchange=cfg.exchange,
+        exchange_label=cfg.exchange_label,
         strategy_tag=cfg.strategy_version,
         max_slots=slot_cap,
+        crypto_cap=cfg.crypto_cap,
         corr_cap=cfg.corr_cap,
         mode='LIVE 实盘' if cfg.is_live_armed else 'PAPER 模拟盘',
         is_live=cfg.is_live_armed,
@@ -209,13 +333,16 @@ def build_payload(force_refresh: bool = False) -> dict:
         cash_usdt=round(st.cash, 2),
         position_usdt=round(pos_val, 2),
         total_return=total_eq / cfg.initial_capital_usdt - 1.0,
+        total_pnl_usdt=total_pnl_usdt,
+        unrealized_pnl_usdt=round(unrealized_total, 2),
+        realized_pnl_usdt=realized_total,
         drawdown=dd,
         peak_equity=round(peak, 2),
         holding_count=sum(1 for s in cfg.symbols if s in st.coins and st.coins[s].qty > 0),
         total_symbols=len(cfg.symbols),
         schedule_time='每天 08:10（自动补跑）',
         snapshot=snap,
-        equity_history=equity_rows,
+        equity_history=live_eq_rows,
         trades=trade_rows[:100],
         reports=reports,
         report_contents=report_contents,

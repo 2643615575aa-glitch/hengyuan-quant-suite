@@ -1,4 +1,4 @@
-"""Zero-data-dependency smoke tests for V3.7.1 quant engine & safety locks."""
+"""Zero-data-dependency smoke tests for V3.7.2 quant engine & safety locks."""
 from datetime import date, timedelta
 from pathlib import Path
 import sys
@@ -71,10 +71,22 @@ class TestSmoke(unittest.TestCase):
         st = PortfolioState(cash=10000.0, coins={s: CoinState(ref=100.0) for s in syms})
         mkt = {s: (120.0, 105.0, 4.0) for s in syms}
         ranks = {'A': 0.9, 'B': 0.8, 'C': 0.7, 'D': 0.6, 'E': 0.5, 'F': 0.4}
-        _, sells, buys, views, _ = decide_v37(st, mkt, ranks, cov, syms, fee=0.0015, max_slots=4, corr_cap=0.0)
+        _, sells, buys, views, _ = decide_v37(st, mkt, ranks, cov, syms, fee=0.0015, max_slots=4, corr_cap=0.0, crypto_cap=0)
         self.assertEqual(sells, [])
         self.assertEqual([b[0] for b in buys], ['A', 'B', 'C', 'D'])
         self.assertEqual(views['E'].action, 'SKIP')
+
+    def test_v372_crypto_cap_1(self):
+        syms = ['POPMARTBUSDT', 'XIAOMIBUSDT', 'SOXLBUSDT', 'BTCUSDT', 'ETHUSDT', 'ZECUSDT']
+        st = PortfolioState(cash=10000.0, coins={s: CoinState(ref=100.0) for s in syms})
+        mkt = {s: (120.0, 105.0, 4.0) for s in syms}
+        cov = [[0.04 if i == j else 0.0 for j in range(6)] for i in range(6)]
+        ranks = {'ZECUSDT': 0.95, 'BTCUSDT': 0.90, 'ETHUSDT': 0.85, 'POPMARTBUSDT': 0.70, 'XIAOMIBUSDT': 0.65, 'SOXLBUSDT': 0.60}
+        _, sells, buys, views, _ = decide_v37(st, mkt, ranks, cov, syms, fee=0.0015, max_slots=4, corr_cap=0.0, crypto_cap=1)
+        self.assertEqual(sells, [])
+        self.assertEqual([b[0] for b in buys], ['ZECUSDT', 'POPMARTBUSDT', 'XIAOMIBUSDT', 'SOXLBUSDT'])
+        self.assertEqual(views['BTCUSDT'].action, 'SKIP')
+        self.assertEqual(views['ETHUSDT'].action, 'SKIP')
 
 
 if __name__ == '__main__':

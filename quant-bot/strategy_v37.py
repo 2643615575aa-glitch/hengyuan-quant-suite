@@ -29,8 +29,32 @@ from strategy_v36 import (
 )
 
 DEFAULT_MAX_SLOTS = 4
+DEFAULT_CRYPTO_CAP = 1
 DEFAULT_CORR_CAP = 0.0  # <= 0 表示关闭硬相关性去重，由多周期协方差 40% 波动率上限柔性控仓
 MULTI_COV_WINDOWS = ((20, 0.5), (60, 0.3), (120, 0.2))
+
+_GOLD_TOKENS = {'PAXGUSDT', 'PAXG_USDT', 'XAUTUSDT', 'XAUT_USDT', 'PAXG-USD', 'XAUT-USD'}
+_NATIVE_B_CRYPTO = {
+    'BNBUSDT', 'SHIBUSDT', 'ARBUSDT', 'CKBUSDT', 'DGBUSDT', 'TRBUSDT',
+    'PHBUSDT', 'MOBUSDT', 'VIBUSDT', 'AMBUSDT', 'BBUSDT', 'YBUSDT',
+}
+
+
+def is_crypto_symbol(sym: str) -> bool:
+    """判断标的是否属于原生加密货币（用于 V3.7.2 加密组席位上限控制，排除美股/港股代币与黄金代币）。"""
+    s = sym.strip().upper()
+    compact = s.replace('_', '')
+    if s in _GOLD_TOKENS or compact in _GOLD_TOKENS:
+        return False
+    if s.endswith('-USD'):
+        return True
+    if compact.endswith('BUSDT') and compact not in _NATIVE_B_CRYPTO and len(compact) >= 7:
+        return False
+    if '_' in s and compact.endswith('USDT'):
+        base = compact[:-4]
+        if base.endswith(('ON', 'X', 'G')) and base not in ('TON', 'AVAX', 'DYDX', 'CFX', 'GMX', 'STX', 'TRX', 'IMX', 'SNX', 'PAXG', 'AGLD', 'OG', 'YGG'):
+            return False
+    return compact.endswith('USDT')
 
 
 def multi_cov_at(series, day, windows=MULTI_COV_WINDOWS):
@@ -69,11 +93,24 @@ def _pair_corr(cov, i: int, j: int) -> float:
     return (cov[i][j] / denom) if denom > 1e-12 else 0.0
 
 
-def decide_v37(state, mkt, ranks, cov, syms, fee, *, max_slots: int = DEFAULT_MAX_SLOTS, corr_cap: float = DEFAULT_CORR_CAP):
-    """V3.7 决策：返回 (新状态, 卖单列表, 买单列表[(sym,budget,width,mult)], 视图, 缩放系数)。"""
+def decide_v37(
+    state,
+    mkt,
+    ranks,
+    cov,
+    syms,
+    fee,
+    *,
+    max_slots: int = DEFAULT_MAX_SLOTS,
+    corr_cap: float = DEFAULT_CORR_CAP,
+    crypto_cap: int = 0,
+    crypto_syms=None,
+):
+    """V3.7.x 决策：返回 (新状态, 卖单列表, 买单列表[(sym,budget,width,mult)], 视图, 缩放系数)。"""
     st = copy.deepcopy(state)
     n = len(syms)
     slot_div = min(n, max_slots) if (max_slots and max_slots > 0) else n
+    crypto_set = set(crypto_syms) if crypto_syms is not None else {s for s in syms if is_crypto_symbol(s)}
     total = st.cash + sum(st.coins[s].qty * mkt[s][0] for s in syms)
 
     sells, raw_candidates, views = [], [], {}
@@ -114,16 +151,21 @@ def decide_v37(state, mkt, ranks, cov, syms, fee, *, max_slots: int = DEFAULT_MA
             )
             views[s] = CoinView('FLAT', c, ma, a, rk, mult, trigger, width, why)
 
-    # 动态择优入场：按 30/90/180 动量排名降序筛选，满足槽位上限 + ρ < corr_cap 去重
+    # 动态择优入场：按 30/90/180 动量排名降序筛选，满足总槽位上限 + 加密分组席位上限 + 可选相关性去重
     free_slots = max(0, slot_div - len(held_idx))
     raw_candidates.sort(key=lambda x: x[5], reverse=True)
     selected_idx = list(held_idx)
+    crypto_used = sum(1 for k_idx in selected_idx if syms[k_idx] in crypto_set)
     entries = {}
     new_w = [0.0] * n
 
     for j, s, c, ma, a, rk, mult, trigger, width in raw_candidates:
         if len(entries) >= free_slots:
             views[s] = CoinView('SKIP', c, ma, a, rk, mult, trigger, width, f'持仓槽位已满（上限 {slot_div} 仓）')
+            continue
+
+        if crypto_cap and crypto_cap > 0 and s in crypto_set and crypto_used >= crypto_cap:
+            views[s] = CoinView('SKIP', c, ma, a, rk, mult, trigger, width, f'加密席位已满（上限 {crypto_cap} 席）')
             continue
 
         blocked_by = None
@@ -147,6 +189,8 @@ def decide_v37(state, mkt, ranks, cov, syms, fee, *, max_slots: int = DEFAULT_MA
         entries[s] = (budget, width, mult)
         new_w[j] = budget / ((1.0 + fee) * total) if total > 0 else 0.0
         selected_idx.append(j)
+        if s in crypto_set:
+            crypto_used += 1
         views[s] = CoinView('BUY', c, ma, a, rk, mult, trigger, width, '站上MA200且动量入选')
 
     buys, k = [], None
