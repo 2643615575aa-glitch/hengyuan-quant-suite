@@ -1,4 +1,4 @@
-<!doctype html><html lang=zh><meta charset=utf-8><meta name="hy-build" content="20261223.1"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="衡远资本"><meta name="theme-color" content="#eaf2f8"><script>addEventListener("beforeinstallprompt",e=>{e.preventDefault();window.hyOffer=e})</script><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon.png"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>衡远资本 · HENGYUAN CAPITAL</title>
+<!doctype html><html lang=zh><meta charset=utf-8><meta name="hy-build" content="20261223.2"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="衡远资本"><meta name="theme-color" content="#eaf2f8"><script>addEventListener("beforeinstallprompt",e=>{e.preventDefault();window.hyOffer=e})</script><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon.png"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>衡远资本 · HENGYUAN CAPITAL</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f5f6fa;color:#182442;font:14px/1.65 "Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}main,nav{width:min(1180px,94%);margin:auto}header,article,dialog{background:white;border:1px solid #e6e9f1}nav,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}nav{min-height:74px;padding:10px 0}strong{font-size:19px}i{display:inline-block;background:#444eef;color:white;padding:3px 10px;border-radius:10px;margin-right:10px;font-style:normal}button,input,select{font:inherit;padding:8px 13px;border:1px solid #dde2ed;border-radius:9px;background:white;color:inherit}button{cursor:pointer}button:hover{border-color:#4955ef;color:#4955ef}.primary,.primary:hover{background:#4854ee;color:white}h1{font-size:25px;margin:0}h2{font-size:16px;margin:0 0 14px}small,p{color:#748099;font-size:13px}main{padding:28px 0}.grid{display:grid;grid-template-columns:1.8fr 1fr;gap:18px;margin:20px 0}article{padding:22px;border-radius:17px;min-width:0;box-shadow:0 4px 14px #15268004}.hero{background:linear-gradient(115deg,#172544,#2b397a);color:white;display:flex;flex-wrap:wrap;gap:20px;align-items:center;margin-top:22px;padding:26px}.hero div{flex:1;min-width:120px}.hero div:first-child{flex:1.8;min-width:210px}.hero small{color:#c3ccef}b{display:block;font:600 20px/1.7 Arial}.hero div:first-child b{font-size:33px}.up{color:#de4756}.down{color:#088969}.hero .up{color:#ff9797}.hero .down{color:#5ce6bd}.tabs{background:#f2f4fa;padding:3px;border-radius:9px}.tabs button{padding:4px 15px;border:none;background:transparent}.tabs .on{background:white;color:#454ded;box-shadow:0 1px 4px #18244220}.ring{width:158px;height:158px;margin:18px auto;border-radius:100%;display:grid;place-items:center}.ring div{background:white;width:122px;height:122px;border-radius:50%;display:grid;place-content:center;text-align:center}.dot{display:inline-block;width:10px;height:10px;border-radius:4px;margin-right:8px}.legend{margin:5px 0}table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:right}td,th{padding:12px;border-bottom:1px solid #edf0f6}th{background:#f6f8fc;font-size:13px;color:#677490}td:first-child,th:first-child{text-align:left}dialog{border-radius:18px;width:min(480px,95%);padding:26px;color:inherit}dialog::backdrop{background:#10193470}label{display:block;margin:12px 0}label input{display:block;width:100%}summary{cursor:pointer;margin:16px 0;color:#4955ce}#bars{height:226px;display:flex;position:relative;gap:1%;margin:16px 0 32px;background:repeating-linear-gradient(#edf0f6 0 1px,transparent 1px 25%)}.slot{flex:1;position:relative;min-width:0}.bar{position:absolute;width:85%;left:7%;border-radius:4px}.slot:hover{background:#4754ee10}.slot small{position:absolute;top:103%;width:100%;text-align:center;font-size:11px;white-space:nowrap}#badge{background:#fff0d8;color:#956218;padding:4px 9px;border-radius:7px;font-size:12px}@media(max-width:850px){.grid{grid-template-columns:1fr}article{padding:14px}.hero{padding:18px}nav button{font-size:12px;padding:6px}.slot small{font-size:9px}}
 </style><style>
@@ -886,9 +886,9 @@ function calculateBook(book){
      if(a[0]==='ETH 期权')need(!snap.settled?.[a[9].slice(0,10)],'这笔期权已结算')
      if(!z){
       const opt=a[0]==='ETH 期权',fut=a[0]==='合约',side=(opt&&n.startsWith('卖')||fut&&n.includes('空'))?-1:1
-      z={cat:a[0],opt,fut,side,g:0,n,cur,row:a};states.set(key,z)
+      z={cat:a[0],opt,fut,side,g:0,n,cur,row:a,margin:fut?0:null};states.set(key,z)
      }
-     z.g=(t.total?0:z.g)+t.amount;z.q=z.c=z.m=0;z.traded=true
+     z.g=(t.total?0:z.g)+t.amount;z.q=z.c=z.m=0;if(z.fut)z.margin=0;z.traded=true
     }
     continue
    }
@@ -898,8 +898,10 @@ function calculateBook(book){
     let a=matches[0]
     if(!a){
      need(!rows.some(r=>r[1]===n),'币种与现有持仓不一致')
-     need(['买入','期初持仓'].includes(type),'没有可用持仓')
-     a=[t.category||({CNY:'A 股',USD:'美股',KRW:'韩股',U:'其他'})[cur],n,cur,0,0,0,null,null,'','流水创建'];rows.push(a)
+     const catNew=t.category||({CNY:'A 股',USD:'美股',KRW:'韩股',U:'其他'})[cur]
+     const isShortFut=catNew==='合约'&&n.includes('空')
+     need(['买入','期初持仓'].includes(type)||(isShortFut&&type==='卖出'),'没有可用持仓')
+     a=catNew==='合约'?['合约',n,cur,null,0,0,0,t.margin??0,'','流水创建']:[catNew,n,cur,0,0,0,null,null,'','流水创建'];rows.push(a)
     }
     const [cat,,,v,p]=a,opt=cat==='ETH 期权',fut=cat==='合约',side=(opt&&n.includes('卖')||fut&&n.includes('空'))?-1:1
     need(cat!=='已平仓','已归档损益不参与交易')
@@ -907,15 +909,15 @@ function calculateBook(book){
     if(opt){c=+a[9].split(' ')[3];m=c+side*p/q}
     else if(fut){
      m=n.includes('海力士')?923.49:link(snap,a)
-     need(m&&a[6]!=null,'缺少敞口或行情')
-     est=!q&&!opening;q=q||opening||a[6]/m;m=q?a[6]/q:m;c=q?m-side*p/q:0
+     if(!q&&!a[6]){q=0;c=0;m=px||m||0}
+     else{need(m&&a[6]!=null,'缺少敞口或行情');est=!q&&!opening;q=q||opening||a[6]/m;m=q?a[6]/q:m;c=q?m-side*p/q:0}
     }else{
      if(!q&&v){q=opening;if(!q&&['台积电','英伟达'].includes(n)&&link(snap,a)){q=v/link(snap,a);est=true}
      need(q>0,'请在本次流水中补充成交前持有数量。')}
      m=q?v/q:a[8]?link(snap,a):0;c=q?(v-p)/q:0
     }
     c=type==='期初持仓'?px:t.unitCost??c
-    z={q,m,c,g:+(p-side*((m||0)-c)*q).toFixed(8),cat,n,cur,opt,fut,side,est,row:a}
+    z={q,m,c,g:+(p-side*((m||0)-c)*q).toFixed(8),cat,n,cur,opt,fut,side,est,row:a,margin:fut?(a[7]??null):null}
     states.set(key,z)
    }
    if(!z.opt&&!z.fut&&book.symbols?.[n]){z.custom=book.symbols[n];z.since=d;z.row[8]=z.custom}
@@ -925,10 +927,12 @@ function calculateBook(book){
    if(type==='期初持仓'&&z.q){need(!z.traded&&Math.abs(qty-z.q)<1e-7,'已有仓位，请勿重复登记');z.c=px;z.g=z.row[4]-z.side*(z.m-px)*qty-fee;z.traded=true;continue}
    if(z.custom||(!z.q&&!z.row[8])||!z.m||(!link(snap,z.row)&&!z.opt))z.m=px
    if((type==='买入')===(z.side===1)||type==='期初持仓'){
+    const prevQ=z.q
     z.c=(z.q*z.c+qty*px+fee*z.side)/(z.q+qty);z.q+=qty
+    if(z.fut&&t.margin!=null)z.margin=prevQ<1e-8?t.margin:(z.margin||0)+t.margin
    }else{
     need(qty<=z.q+1e-8,n+' 卖出或平仓数量超过持仓')
-    z.g+=z.side*(px-z.c)*qty-fee;z.q-=qty;if(z.q<1e-8)z.q=z.c=0
+    z.g+=z.side*(px-z.c)*qty-fee;z.q-=qty;if(z.q<1e-8){z.q=z.c=0;if(z.fut)z.margin=0}
    }
    z.traded=true
   }
@@ -938,10 +942,10 @@ function calculateBook(book){
     let u=snap.settled?.[a[9].slice(0,10)]
     if(u&&z.q){z.g+=z.side*(Math.max(0,z.side*(u-Number(a[1].split(' ')[1])))-z.c)*z.q;z.q=z.c=0}
     a[3]=z.q?null:0
-   }else if(z.fut){a[6]=+(z.q*m).toFixed(7);if(!z.q)a[7]=0}
+   }else if(z.fut){a[6]=+(z.q*m).toFixed(7);if(z.margin!=null)a[7]=z.q?+z.margin.toFixed(7):0;else if(!z.q)a[7]=0}
    else a[3]=+(z.q*m).toFixed(7)
    a[0]=z.q?z.cat:'已平仓';a[5]=+z.q.toFixed(9);a[4]=+(z.g+z.side*(m-z.c)*z.q).toFixed(7)
-   a[10]={cost:z.c,real:z.g,est:z.est,mark:m}
+   a[10]={cost:z.c,real:z.g,est:z.est,mark:m,fut:z.fut}
   }
   result[d]=snap;previous=snap
  }
@@ -1433,11 +1437,25 @@ function describe(raw){
    }
   }
  }
+ const isContractRow=a=>a[0]==='合约'||(a[0]==='已平仓'&&(a[10]?.fut||/[×x倍]/.test(a[1])||/(?:做多|做空|\s[空多])$/.test(a[1])))
+ const levM=s.match(/(\d+(?:\.\d+)?)(?:倍|x|×)/),lev=levM?Number(levM[1]):null
+ const isFutCue=!/期权/.test(s)&&(/合约|永续|做空|开空|空单|空仓|做多|开多|多单|多仓|skhynixusdt/.test(s)||(lev!=null&&!/etf|基金/.test(s)&&/(?:^|[,。倍x×])(?:空|多)[a-z\u4e00-\u9fff]/.test(s)))
+ const futShort=isFutCue&&!full&&(/做空|开空|空单|空仓|卖空|(?:合约|永续|倍|x|×)空|(?<![多平])空(?=[a-z\u4e00-\u9fff])/.test(s))
+ const futLong=isFutCue&&!full&&(/做多|开多|多单|多仓|买多|(?:合约|永续|倍|x|×)多|(?<![空平])多(?=[a-z\u4e00-\u9fff])/.test(s))
+ const futOpen=isFutCue&&!full&&(futShort!==futLong)
  must(order||(s.match(/买入|买了|加仓|增持|卖出|卖了|减仓/g)||[]).length<2&&!(buy&&sell)&&!(/再买|再卖|又买|又卖|同时|然后|并且/.test(s)),'请一次只记一笔操作。')
  let hits=snap.a.filter(a=>[a[1],...(aliases[a[1]]||[]),...(a[0]==='ETH 期权'?[a[1].slice(2)]:[])].some(v=>s.includes(v.toLowerCase().replace(/\s+/g,''))))
- if(/合约|多单|空单|多仓|空仓|永续|skhynixusdt/.test(s))hits=hits.filter(a=>a[0]==='合约')
+ if(isFutCue){
+  hits=hits.filter(isContractRow)
+  if(futShort)hits=hits.filter(a=>a[1].includes('空'))
+  if(futLong)hits=hits.filter(a=>!a[1].includes('空'))
+  if(lev!=null&&hits.length){
+   const levMatched=hits.filter(a=>{const m=a[1].match(/(\d+(?:\.\d+)?)[×x倍]/);return !m||Math.abs(+m[1]-lev)<1e-6})
+   hits=levMatched
+  }
+ }
  if(/韩股|美股/.test(s))hits=hits.filter(a=>a[0]===(s.includes('韩股')?'韩股':'美股'))
- if(/两倍|2倍|2×|nvdl/.test(s))hits=hits.filter(a=>a[1].includes('2×'))
+ if(/两倍|2倍|2×|nvdl/.test(s)&&!isFutCue)hits=hits.filter(a=>a[1].includes('2×'))
  if(s.includes('海力士')&&!/合约|多单|空单|多仓|空仓|永续|韩股|美股|skhynixusdt/.test(s))throw Error('海力士有多个仓位，请写韩股海力士、美股海力士或海力士合约。')
  let fresh=false
  if(order){
@@ -1454,21 +1472,42 @@ function describe(raw){
    const name=names.length>1?'谷歌':order.name.toUpperCase()
    hits=[[cat,name,c,0,0,0]];fresh=true
   }
+ }else if(futOpen&&!hits.length){
+  const nm=s.match(/(?:做空|开空|卖空|做多|开多|买多|合约空|合约多|永续空|永续多|[倍x×]空|[倍x×]多|(?:^|[,。])空|(?:^|[,。])多)(?:了)?([a-z]{2,12}|[\u4e00-\u9fff]{2,8}?)(?=,|。|\d|合约|多单|空单|持仓|数量|价格|开仓|本金|保证金|$)/)
+   ||s.match(/(?:^|[,。])([a-z]{2,12}|[\u4e00-\u9fff]{2,8}?)(?=(?:\d+(?:\.\d+)?[倍x×])?(?:合约|永续|做空|开空|空单|空仓|做多|开多|多单|多仓))/)
+  if(nm){
+   const rawSym=nm[1].replace(/^(?:的|了)/,'')
+   const base=/^[a-z]+$/.test(rawSym)?rawSym.toUpperCase():rawSym
+   const fname=base+(lev?` ${lev}× `:' ')+(futShort?'空':'多')
+   const cm=s.match(/\d+(?:\.\d+)?(usdt|usd|u|美元|美金|人民币|cny|韩元|krw|元)/)
+   const fcur=cm?({u:'U',usdt:'U',usd:'USD','美元':'USD','美金':'USD','韩元':'KRW',krw:'KRW',cny:'CNY','人民币':'CNY','元':'CNY'})[cm[1]]:'U'
+   hits=[['合约',fname,fcur,null,0,0,0,0]];fresh=true
+  }
  }
- must(hits.length===1,hits.length?'匹配到多个标的，请一次只写一笔，并注明市场或品种。':'未匹配到持仓。请写完整名称或代码，首次买入可写“买入谷歌，300U，1.12股”。')
+ must(hits.length===1,hits.length?'匹配到多个标的，请一次只写一笔，并注明市场或品种。':'未匹配到持仓。请写完整名称或代码，首次买入可写“买入谷歌，300U，1.12股”，开合约可写“715价格，3倍合约空BWET，数量1.11，本金270U”。')
  let a=hits[0],cur=a[2]
- must(a[0]!=='已平仓'||buy&&a[10]&&!full,'这笔仓位已经平仓，请勿重复记入。')
+ const rowIsFut=isContractRow(a)
+ const allowReopen=!full&&a[10]&&(rowIsFut?(a[1].includes('空')?futShort||sell:futLong||buy):buy)
+ must(a[0]!=='已平仓'||allowReopen,'这笔仓位已经平仓，请勿重复记入。')
  const codes=[...s.matchAll(/\d+(?:\.\d+)?(usdt|usd|u|美元|美金|人民币|韩元|cny|krw|元)/g)].map(m=>({u:'U',usdt:'U',usd:'USD','美元':'USD','美金':'USD','韩元':'KRW',krw:'KRW',cny:'CNY','人民币':'CNY','元':'CNY'})[m[1]])
  must(codes.every(c=>c===cur||[cur,c].every(v=>['USD','U'].includes(v))),'文字币种与持仓不一致，请核对。')
  const t={date,name:a[1],cur,price:0,qty:0,amount:0,fee:0,fund:0,note:raw,linked:true}
- if(fresh)t.category=a[0]
+ if(fresh||rowIsFut)t.category=rowIsFut?'合约':a[0]
  const getNum=(pat)=>{let m=s.match(pat);return m?Number(m[1]):null}
  const fees=getNum(/手续费(?:为|是|共|了|:)?(\d+(?:\.\d+)?)/),fund=getNum(/资金费(?:用)?(?:为|是|共|了|:)?([+-]?\d+(?:\.\d+)?)/)
- const qty=(sell&&/一半|半仓/.test(s)&&a[5]?a[5]/2:null)??getNum(/(\d+(?:\.\d+)?)(?:股|张|份|枚|个)/)
- const px=order?(order.price??order.total/order.qty):getNum(/(?:每股|每份|单价|价格|成交价|均价|每张|每枚|以|@|卖价|买价)(?:为|是|:)?(\d+(?:\.\d+)?)/)??getNum(/(\d+(?:\.\d+)?)(?:元|美元|u)(?:一股|每股|买入|卖出|买了|卖了)/)
- const isSpot=a[0]!=='合约'&&a[0]!=='ETH 期权'
- const costBase=isSpot?(a[10]?.cost>0&&a[5]>0?a[10].cost*a[5]:(a[3]!=null&&a[4]!=null&&a[3]-a[4]>0?a[3]-a[4]:0)):(a[0]==='合约'?(a[7]>0?a[7]:0):(a[10]?.cost>0&&a[5]>0?a[10].cost*a[5]:0))
- const costLabel=a[0]==='合约'?'占用保证金':(a[0]==='ETH 期权'?'期权成本':'持仓成本')
+ const marginVal=getNum(/(?:本金|保证金|投入|押金)(?:为|是|共|了|:|约)?(\d+(?:\.\d+)?)/)
+ const symToks=[a[1],...(aliases[a[1]]||[])].map(v=>v.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]/g,'')).filter(v=>v.length>=2)
+ const symQtyRe=symToks.length?new RegExp('(\\d+(?:\\.\\d+)?)(?:'+[...new Set(symToks)].join('|')+')'):null
+ let qty=(sell&&/一半|半仓/.test(s)&&a[5]?a[5]/2:null)
+  ??getNum(/(?:持仓数量|开仓数量|成交数量|数量|仓位|持仓)(?:为|是|:|约)?(\d+(?:\.\d+)?)/)
+  ??getNum(/(\d+(?:\.\d+)?)(?:股|张|份|枚|个|手)/)
+  ??(symQtyRe?getNum(symQtyRe):null)
+ const px=order?(order.price??order.total/order.qty)
+  :(getNum(/(?:开仓价|入场价|成交价|均价|单价|价格|卖价|买价|价位|每股|每份|每张|每枚|以|@)(?:为|是|:|在)?(\d+(?:\.\d+)?)/)
+  ??getNum(/(\d+(?:\.\d+)?)(?:usdt|usd|u|美元|美金|元)?(?:的)?(?:开仓价|入场价|成交价|均价|单价|价格|卖价|买价|价位|一股|每股|买入|卖出|买了|卖了|开空|开多|做空|做多)/))
+ const isSpot=!rowIsFut&&a[0]!=='ETH 期权'
+ const costBase=isSpot?(a[10]?.cost>0&&a[5]>0?a[10].cost*a[5]:(a[3]!=null&&a[4]!=null&&a[3]-a[4]>0?a[3]-a[4]:0)):(rowIsFut?(a[7]>0?a[7]:0):(a[10]?.cost>0&&a[5]>0?a[10].cost*a[5]:0))
+ const costLabel=rowIsFut?'占用保证金':(a[0]==='ETH 期权'?'期权成本':'持仓成本')
  const unitCost=isSpot?(a[10]?.cost>0?a[10].cost:(costBase>0&&a[5]>0?costBase/a[5]:0)):0
  const pctMs=[...s.matchAll(/(亏损|亏了|净亏|亏|赔了|赔|损失|盈亏|盈利|赢利|净利润|净收益|收益|收益率|回报率|净赚|赚了|赚|利润)(?:为|了|是|:|约)?([+-]?\d+(?:\.\d+)?)%/g)]
  const feeDeducted=/净|已扣|去掉|扣除|扣完|扣掉/.test(s)
@@ -1483,7 +1522,7 @@ function describe(raw){
    must(ms.length===0&&pctMs.length===0,'保本/打平时请不要同时填写其他盈亏数字。')
    t.amount=0;t.roi=0
    t.type='全平';t.total=/累计|总盈亏|总盈利|总亏损/.test(s)
-   detail='持仓清零，转入已平仓。'+(a[0]==='合约'?'名义敞口和占用保证金清零。':'')+'按保本净盈亏 0 记账。'
+   detail='持仓清零，转入已平仓。'+(rowIsFut?'名义敞口和占用保证金清零。':'')+'按保本净盈亏 0 记账。'
   }else if(ms.length===1){
    must(!/(?:万|千|百)/.test(s.slice(ms[0].index+ms[0][0].length,ms[0].index+ms[0][0].length+1)),'金额请使用完整数字，不要缩写为万或千。')
    const negative=/^(亏|损失|赔|净亏)/.test(ms[0][1])
@@ -1493,7 +1532,7 @@ function describe(raw){
    t.roi=pct==null?null:(t.amount<0?-Math.abs(pct):pct)
    t.type='全平';t.total=/累计|总盈亏|总盈利|总亏损/.test(s)
    must((fees==null&&fund==null)||feeDeducted,'请说明手续费是否已扣，并填写净盈亏。')
-   detail='持仓清零，转入已平仓。'+(a[0]==='合约'?'名义敞口和占用保证金清零。':'')+'净额已含费用，不再扣费。'+(t.roi==null?'':'收益率 '+t.roi+'% 仅作记录。')
+   detail='持仓清零，转入已平仓。'+(rowIsFut?'名义敞口和占用保证金清零。':'')+'净额已含费用，不再扣费。'+(t.roi==null?'':'收益率 '+t.roi+'% 仅作记录。')
   }else if(ms.length===0&&pctMs.length===1){
    must(costBase>0,'该持仓暂缺'+costLabel+'基数，无法按百分比自动反推，请补充最终净盈亏金额。')
    const negative=/^(亏|损失|赔|净亏)/.test(pctMs[0][1])
@@ -1507,31 +1546,42 @@ function describe(raw){
    const proceeds=costBase+t.amount
    const unitNote=isSpot&&a[5]>0?`（折合卖价约 ${(proceeds/a[5]).toFixed(4)} ${cur}，回收 ${proceeds.toFixed(2)} ${cur}）`:''
    const feeNote=extraFee?`已另扣费用 ${extraFee.toFixed(2)} ${cur}。`:'净额已含费用，不再扣费。'
-   detail=`按${costLabel} ${costBase.toFixed(2)} ${cur} × ${signedPct>=0?'+':''}${signedPct}% 自动推算净盈亏 ${t.amount>=0?'+':''}${t.amount.toFixed(2)} ${cur}${unitNote}。持仓清零，转入已平仓。${a[0]==='合约'?'名义敞口和占用保证金清零。':''}${feeNote}`
+   detail=`按${costLabel} ${costBase.toFixed(2)} ${cur} × ${signedPct>=0?'+':''}${signedPct}% 自动推算净盈亏 ${t.amount>=0?'+':''}${t.amount.toFixed(2)} ${cur}${unitNote}。持仓清零，转入已平仓。${rowIsFut?'名义敞口和占用保证金清零。':''}${feeNote}`
   }else{
    throw Error('请提供唯一的净盈亏金额或盈亏百分比（例如“盈利 7.78%”或“盈利 23.34U”）。')
   }
  }else{
   must(!partial||qty,'部分平仓请明确填写成交数量和单价（或盈亏百分比）。')
-  let effPx=px,pctDerivedNote=''
-  if(sell&&!buy&&effPx==null&&qty>0&&pctMs.length===1){
+  let effPx=px,effQty=order?.qty||qty||(full&&!partial?a[5]:0),effMargin=marginVal,pctDerivedNote=''
+  if(rowIsFut&&futOpen){
+   if(!effQty&&effPx>0&&effMargin>0&&lev>0)effQty=+(effMargin*lev/effPx).toFixed(6)
+   if(effMargin==null&&effPx>0&&effQty>0&&lev>0)effMargin=+(effPx*effQty/lev).toFixed(2)
+  }
+  if(sell&&!buy&&effPx==null&&effQty>0&&pctMs.length===1){
    must(isSpot&&unitCost>0,'该持仓暂缺单位成本，无法按百分比反推卖出单价，请直接填写成交价。')
    const negative=/^(亏|损失|赔|净亏)/.test(pctMs[0][1])
    const signedPct=negative?-Math.abs(+pctMs[0][2]):+pctMs[0][2]
    effPx=+(unitCost*(1+signedPct/100)).toFixed(6)
    must(effPx>0,'推算卖出单价无效，请核对亏损比例。')
-   pctDerivedNote=`按持仓成本均价 ${unitCost.toFixed(4)} ${cur} × (${signedPct>=0?'+':''}${signedPct}%) 自动推算卖出单价 ${effPx} ${cur}，成交额 ${(effPx*qty).toFixed(2)} ${cur}，`
+   pctDerivedNote=`按持仓成本均价 ${unitCost.toFixed(4)} ${cur} × (${signedPct>=0?'+':''}${signedPct}%) 自动推算卖出单价 ${effPx} ${cur}，成交额 ${(effPx*effQty).toFixed(2)} ${cur}，`
   }else{
    must(!/盈亏|盈利|亏损|净赚|收益率/.test(s),'请用数量和单价记录部分成交，或写明全部平仓与净盈亏/百分比。')
   }
-  must(buy||sell||full,'请写明买入、卖出或全部平仓。')
-  t.type=full?(a[1].includes('空')||a[1].startsWith('卖 ')?'买入':'卖出'):buy?'买入':'卖出'
-  t.qty=order?.qty||qty||(full&&!partial?a[5]:0);t.price=effPx;t.fee=order?.fee??(fees||0);t.fund=fund||0
-  must(t.qty>0&&effPx>0,'请写成交数量和单价（或卖出盈亏百分比），例如“卖出谷歌 1.12 股，盈利 7.78%”。')
+  must(buy||sell||full||futOpen,'请写明买入、卖出、开多/开空或全部平仓。')
+  t.type=full?(a[1].includes('空')||a[1].startsWith('卖 ')?'买入':'卖出'):futOpen?(futShort?'卖出':'买入'):buy?'买入':'卖出'
+  t.qty=effQty;t.price=effPx;t.fee=order?.fee??(fees||0);t.fund=fund||0
+  if(rowIsFut&&effMargin!=null)t.margin=effMargin
+  must(t.qty>0&&effPx>0,'请写成交数量和单价（开合约也可写价格+倍数+本金自动推算数量）。')
   must(!full||partial||a[5]&&Math.abs(t.qty-a[5])<1e-7,'数量和仓位不一致，请核实是否已全部平仓。')
   must(!s.includes('手续费')||fees!=null,'请写明手续费金额。')
   if(order)t.amount=order.total??+(effPx*t.qty).toFixed(8)
-  detail=order?(fresh?'新建'+a[0]+'持仓 · ':'')+'成交总额 '+t.amount+' '+cur+'，每股 '+Number(effPx.toFixed(6))+' '+cur+'，手续费 '+t.fee+' '+cur+'。'+(fresh?'暂按成交价估值，可在工具中关联日线行情。':''):(pctDerivedNote?pctDerivedNote+'手续费 '+t.fee+'，资金费 '+t.fund+'。':t.type+' '+t.qty+' × '+effPx+' '+cur+'，手续费 '+t.fee+'，资金费 '+t.fund+'。')
+  if(rowIsFut&&futOpen){
+   const notional=+(effPx*t.qty).toFixed(2),actLev=effMargin>0?(notional/effMargin).toFixed(2):null
+   const actLabel=fresh?'新建合约':(a[0]==='已平仓'?'重新开仓':'加仓')
+   detail=`${actLabel}${futShort?'做空':'做多'} ${t.qty} × ${effPx} ${cur}（名义敞口 ${notional} ${cur}${effMargin!=null?`，本金/保证金 ${effMargin} ${cur}${actLev?`，约 ${actLev}× 杠杆`:''}`:''}），手续费 ${t.fee}，资金费 ${t.fund}。`
+  }else{
+   detail=order?(fresh?'新建'+a[0]+'持仓 · ':'')+'成交总额 '+t.amount+' '+cur+'，每股 '+Number(effPx.toFixed(6))+' '+cur+'，手续费 '+t.fee+' '+cur+'。'+(fresh?'暂按成交价估值，可在工具中关联日线行情。':''):(pctDerivedNote?pctDerivedNote+'手续费 '+t.fee+'，资金费 '+t.fund+'。':t.type+' '+t.qty+' × '+effPx+' '+cur+'，手续费 '+t.fee+'，资金费 '+t.fund+'。')
+  }
  }
  const trades=[...(db.transactions||[]),t]
  const out=calculateBook({...db,transactions:trades})[date].a.find(y=>y[1]===a[1]&&y[2]===cur)
@@ -1542,8 +1592,9 @@ function preview(){
  if(!input.value.trim()){read.textContent='输入后，这里会预览持仓变化和累计盈亏。';return}
  try{
   const {t,a,out,detail}=describe(input.value.trim())
-  read.innerHTML='<b>'+esc(t.name)+' · '+t.type+'</b><small>'+t.date+'　'+t.cur+'</small>'+line(a[0]==='合约'?'名义敞口':'持仓数量',esc(a[0]==='合约'?money(a[6]):a[5]??'未登记')+' → '+esc(a[0]==='合约'?money(out[6]):out[5]))+line('标的累计盈亏',profit(a[4])+' → '+profit(out[4]))+line('相对当前账面变动',profit(out[4]-a[4])+' '+t.cur)+'<p>'+esc(detail)+'</p>'
-  draft=t;draftCat=a[0];stamp=revision;commit.disabled=false
+  const isF=a[0]==='合约'||out[0]==='合约'
+  read.innerHTML='<b>'+esc(t.name)+' · '+t.type+'</b><small>'+t.date+'　'+t.cur+'</small>'+line(isF?'名义敞口':'持仓数量',esc(isF?money(a[6]):a[5]??'未登记')+' → '+esc(isF?money(out[6]):out[5]))+(isF?line('占用保证金',esc(money(a[7]))+' → '+esc(money(out[7]))):'')+line('标的累计盈亏',profit(a[4])+' → '+profit(out[4]))+line('相对当前账面变动',profit(out[4]-a[4])+' '+t.cur)+'<p>'+esc(detail)+'</p>'
+  draft=t;draftCat=isF?'合约':a[0];stamp=revision;commit.disabled=false
  }catch(e){read.textContent=e.message}
 }
 el('quickOpen').onclick=()=>{if(document.body.classList.contains('masked'))return alert('请先切换至显示金额。');el('cashAccount').replaceChildren(new Option('不联动现金',''),...(db.pAccounts||[]).map(x=>new Option(x.id,x.id)));dlg.showModal();preview();input.focus()}
