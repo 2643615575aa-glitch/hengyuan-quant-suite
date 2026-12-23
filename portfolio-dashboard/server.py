@@ -1,4 +1,4 @@
-import extras,re
+import extras,re,ai_parser
 import ledger
 import analytics5
 import quarterly
@@ -200,13 +200,20 @@ class Handler(BaseHTTPRequestHandler):
   if self.headers.get('Host')!=url[7:] or self.headers.get('Origin')!=url or self.headers.get('Content-Type')!='application/json':return self.reply({},403)
   if self.path=='/sync':
    threading.Thread(target=sync,daemon=True).start();return self.reply({})
-  if self.path in ['/restorePreview','/ocr']:
+  if self.path in ['/restorePreview','/ocr','/ai_parse','/ai_review']:
    try:
     size=int(self.headers['Content-Length']);assert 0<size<16000000
     x=json.loads(self.rfile.read(size))
     if self.path=='/ocr':return self.reply({'text':extras.ocr(x['image'])})
+    if self.path=='/ai_parse':
+     with connection() as c:_,b,_=read(c)
+     return self.reply(ai_parser.parse_trade(b,x.get('text',''),x.get('today') or str(now().date())))
+    if self.path=='/ai_review':
+     return self.reply(ai_parser.review_portfolio(x.get('text','')))
     return self.reply(extras.restore(x['date']))
-   except Exception:return self.reply({'error':'无法读取，请检查文件或本机识别语言'},400)
+   except Exception as e:
+    logging.exception('post %s',self.path)
+    return self.reply({'ok':False,'error':f'处理失败：{e}'},400)
   if self.path!='/save':return self.reply({},404)
   try:
    size=int(self.headers['Content-Length']);assert 0<size<32000000

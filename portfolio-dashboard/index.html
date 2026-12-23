@@ -1,4 +1,4 @@
-<!doctype html><html lang=zh><meta charset=utf-8><meta name="hy-build" content="20261223.2"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="衡远资本"><meta name="theme-color" content="#eaf2f8"><script>addEventListener("beforeinstallprompt",e=>{e.preventDefault();window.hyOffer=e})</script><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon.png"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>衡远资本 · HENGYUAN CAPITAL</title>
+<!doctype html><html lang=zh><meta charset=utf-8><meta name="hy-build" content="20261223.3"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="衡远资本"><meta name="theme-color" content="#eaf2f8"><script>addEventListener("beforeinstallprompt",e=>{e.preventDefault();window.hyOffer=e})</script><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon.png"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>衡远资本 · HENGYUAN CAPITAL</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f5f6fa;color:#182442;font:14px/1.65 "Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}main,nav{width:min(1180px,94%);margin:auto}header,article,dialog{background:white;border:1px solid #e6e9f1}nav,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}nav{min-height:74px;padding:10px 0}strong{font-size:19px}i{display:inline-block;background:#444eef;color:white;padding:3px 10px;border-radius:10px;margin-right:10px;font-style:normal}button,input,select{font:inherit;padding:8px 13px;border:1px solid #dde2ed;border-radius:9px;background:white;color:inherit}button{cursor:pointer}button:hover{border-color:#4955ef;color:#4955ef}.primary,.primary:hover{background:#4854ee;color:white}h1{font-size:25px;margin:0}h2{font-size:16px;margin:0 0 14px}small,p{color:#748099;font-size:13px}main{padding:28px 0}.grid{display:grid;grid-template-columns:1.8fr 1fr;gap:18px;margin:20px 0}article{padding:22px;border-radius:17px;min-width:0;box-shadow:0 4px 14px #15268004}.hero{background:linear-gradient(115deg,#172544,#2b397a);color:white;display:flex;flex-wrap:wrap;gap:20px;align-items:center;margin-top:22px;padding:26px}.hero div{flex:1;min-width:120px}.hero div:first-child{flex:1.8;min-width:210px}.hero small{color:#c3ccef}b{display:block;font:600 20px/1.7 Arial}.hero div:first-child b{font-size:33px}.up{color:#de4756}.down{color:#088969}.hero .up{color:#ff9797}.hero .down{color:#5ce6bd}.tabs{background:#f2f4fa;padding:3px;border-radius:9px}.tabs button{padding:4px 15px;border:none;background:transparent}.tabs .on{background:white;color:#454ded;box-shadow:0 1px 4px #18244220}.ring{width:158px;height:158px;margin:18px auto;border-radius:100%;display:grid;place-items:center}.ring div{background:white;width:122px;height:122px;border-radius:50%;display:grid;place-content:center;text-align:center}.dot{display:inline-block;width:10px;height:10px;border-radius:4px;margin-right:8px}.legend{margin:5px 0}table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:right}td,th{padding:12px;border-bottom:1px solid #edf0f6}th{background:#f6f8fc;font-size:13px;color:#677490}td:first-child,th:first-child{text-align:left}dialog{border-radius:18px;width:min(480px,95%);padding:26px;color:inherit}dialog::backdrop{background:#10193470}label{display:block;margin:12px 0}label input{display:block;width:100%}summary{cursor:pointer;margin:16px 0;color:#4955ce}#bars{height:226px;display:flex;position:relative;gap:1%;margin:16px 0 32px;background:repeating-linear-gradient(#edf0f6 0 1px,transparent 1px 25%)}.slot{flex:1;position:relative;min-width:0}.bar{position:absolute;width:85%;left:7%;border-radius:4px}.slot:hover{background:#4754ee10}.slot small{position:absolute;top:103%;width:100%;text-align:center;font-size:11px;white-space:nowrap}#badge{background:#fff0d8;color:#956218;padding:4px 9px;border-radius:7px;font-size:12px}@media(max-width:850px){.grid{grid-template-columns:1fr}article{padding:14px}.hero{padding:18px}nav button{font-size:12px;padding:6px}.slot small{font-size:9px}}
 </style><style>
@@ -1102,7 +1102,18 @@ goal.onchange=()=>{if(+goal.value>0){db.goal=+goal.value;persist()}}
 record.onclick=save;day.onchange=()=>{month.value=day.value.slice(0,7);render()};month.onchange=filter.onchange=which.onchange=render
 backup.onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db)]));a.download='投资快照-'+today+'.json';a.click()}
 file.onchange=async()=>{let prior=db;try{let v=JSON.parse(await file.files[0].text());if(!Number.isFinite(v.goal)||!Object.keys(v.h).length||!Object.entries(v.h).every(([d,s])=>/^\d{4}-\d\d-\d\d$/.test(d)&&s.a.every(x=>Array.isArray(x)&&Object.hasOwn(fx,x[2])&&Number.isFinite(x[4])&&[3,5,6,7].every(j=>x[j]==null||Number.isFinite(x[j])))&&Object.keys(fx).every(k=>Number.isFinite(s.r[k])&&s.r[k]>0)&&Object.keys(initial).every(k=>Number.isFinite(s.q[k][0])&&/^\d{4}-\d\d-\d\d$/.test(s.q[k][1]))))throw Error();if(confirm('覆盖当前所有快照？')){correctDirection(v);calculateBook(v);db=v;await persist(true)}}catch{db=prior;render();alert('请使用本版工作台的有效备份')}file.value=''}
-ai.onclick=async()=>{try{if(!window.LanguageModel||await LanguageModel.availability()!=='available')throw Error();answer.textContent='正在生成…';let model=await LanguageModel.create();answer.textContent=await model.prompt('用中文简要复盘以下投资记录，说明数据限制，勿提供交易建议。'+recap.textContent+risk.innerText);model.destroy()}catch{answer.textContent='本机浏览器未启用可用的本地语言模型。上方为自动统计复盘，未向外发送持仓。'}} 
+ai.onclick=async()=>{
+ answer.textContent='✨ 正在调用 AI 生成组合复盘解读…'
+ try{
+  const r=await fetch('/ai_review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:recap.textContent+'\n'+risk.innerText})})
+  const j=await r.json()
+  if(r.ok&&j.ok&&j.answer){answer.style.whiteSpace='pre-wrap';answer.textContent=j.answer+'\n（由 '+j.model+' 生成，仅供参考）';return}
+  throw Error(j.error||'fallback')
+ }catch{
+  try{if(!window.LanguageModel||await LanguageModel.availability()!=='available')throw Error();let model=await LanguageModel.create();answer.textContent=await model.prompt('用中文简要复盘以下投资记录，说明数据限制，勿提供交易建议。'+recap.textContent+risk.innerText);model.destroy()}
+  catch{answer.textContent='AI 解读暂时不可用。上方为自动统计复盘。'}
+ }
+} 
 loadBook(true)
 setInterval(()=>{if(!box.open&&!pending&&iso(new Date())!==today)location.reload();else if(!document.hidden)loadBook()},15000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadBook()})
@@ -1381,16 +1392,16 @@ document.querySelector('a[href="/excel"]').addEventListener('click',ev=>{
 </style>
 <dialog id="quickEntry" aria-labelledby="quickLabel">
 <div class=row><strong id=quickLabel>一句话记账</strong><button id=quickExit aria-label="关闭">×</button></div>
-<p>首次买入也能建仓。填写股票名称、股数和总额或每股价格，核对后记入账本。</p>
-<textarea id=quickText rows=3 placeholder="例如，买入谷歌，买了300U，买了1.12股"></textarea>
-<div class=row><small>填入示例</small><button class=suggest>合约平仓</button><button class=suggest>股票买入</button><button class=suggest>部分卖出</button></div>
+<p>已接入 <b>AI 智能理解</b>：直接说人话即可（买卖、清仓百分比、合约多空/本金/杠杆、分红费用），核对预览后入账。</p>
+<textarea id=quickText rows=3 placeholder="随便说，例如：715开空bwet三倍杠杆投了270u / 谷歌清仓赚了7.78% / 花5000块买了3股茅台"></textarea>
+<div class=row><small>填入示例</small><button class=suggest>合约开仓</button><button class=suggest>股票买入</button><button class=suggest>按比例清仓</button></div>
 <details><summary>截图识别与现金账户</summary><input id="picP" type=file accept="image/*"><small id="ocrStatus">在个人电脑识别，核对文字后再保存。</small><select id="cashAccount"></select></details><div id=quickRead aria-live=polite></div>
-<div class=row><small>只记账，不会下单</small><button id=quickUndo hidden>撤销刚才的记录</button><button class=primary id=quickSave disabled>记入账本</button></div>
+<div class=row><small>只记账，不会下单</small><div><button id=quickUndo hidden>撤销刚才的记录</button> <button id=quickAi type=button title="调用大模型语义理解">✨ AI 理解</button> <button class=primary id=quickSave disabled>记入账本</button></div></div>
 </dialog>
 <script>
 (()=>{
 const el=id=>document.getElementById(id),dlg=el('quickEntry'),input=el('quickText'),read=el('quickRead'),commit=el('quickSave'),undo=el('quickUndo')
-let draft=null,draftCat,stamp,latest='',saving=false
+let draft=null,draftCat,stamp,latest='',saving=false,aiSeq=0,aiTimer=null
 const must=(ok,t)=>{if(!ok)throw Error(t)}
 const aliases={'谷歌':['google','alphabet'],'BWET 3× 空':['bwet'],'海力士 3× 做多':['skhynixusdt','海力士','海力士多单','海力士多仓'],'SK 海力士':['韩股海力士','海力士','skhynix'],'海力士':['美股海力士','海力士'],'台积电':['tsm','tsmc'],'海康威视':['海康','002415'],'天山铝业':['天山铝','002532'],'中国船舶':['600150'],'英伟达':['nvda'],'英伟达 2× 做多 ETF':['nvdl','两倍英伟达','英伟达两倍','两倍做多英伟达','2倍英伟达'],'纳斯达克 100':['纳指','纳斯达克','qqq'],'标普 500':['标普','标普500'],'科创创业 50 ETF':['科创创业50','双创50']}
 function describe(raw){
@@ -1495,7 +1506,7 @@ function describe(raw){
  if(fresh||rowIsFut)t.category=rowIsFut?'合约':a[0]
  const getNum=(pat)=>{let m=s.match(pat);return m?Number(m[1]):null}
  const fees=getNum(/手续费(?:为|是|共|了|:)?(\d+(?:\.\d+)?)/),fund=getNum(/资金费(?:用)?(?:为|是|共|了|:)?([+-]?\d+(?:\.\d+)?)/)
- const marginVal=getNum(/(?:本金|保证金|投入|押金)(?:为|是|共|了|:|约)?(\d+(?:\.\d+)?)/)
+ const marginVal=getNum(/(?:本金|保证金|投入|押金)(?:为|是|共|了|丢了|放了|投了|加了|补了|:|约)?(\d+(?:\.\d+)?)/)
  const symToks=[a[1],...(aliases[a[1]]||[])].map(v=>v.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]/g,'')).filter(v=>v.length>=2)
  const symQtyRe=symToks.length?new RegExp('(\\d+(?:\\.\\d+)?)(?:'+[...new Set(symToks)].join('|')+')'):null
  let qty=(sell&&/一半|半仓/.test(s)&&a[5]?a[5]/2:null)
@@ -1587,16 +1598,51 @@ function describe(raw){
  const out=calculateBook({...db,transactions:trades})[date].a.find(y=>y[1]===a[1]&&y[2]===cur)
  return {t,a,out,detail}
 }
+function showPreview(t,a,out,detail,badge=''){
+ const isF=a[0]==='合约'||out[0]==='合约'
+ const tag=badge?`<span style="display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;background:#ecfdf5;color:#059669">${esc(badge)}</span>`:''
+ read.innerHTML='<b>'+esc(t.name)+' · '+t.type+'</b>'+tag+'<small>'+t.date+'　'+t.cur+'</small>'+line(isF?'名义敞口':'持仓数量',esc(isF?money(a[6]):a[5]??'未登记')+' → '+esc(isF?money(out[6]):out[5]))+(isF?line('占用保证金',esc(money(a[7]))+' → '+esc(money(out[7]))):'')+line('标的累计盈亏',profit(a[4])+' → '+profit(out[4]))+line('相对当前账面变动',profit(out[4]-a[4])+' '+t.cur)+'<p>'+esc(detail)+'</p>'
+ draft=t;draftCat=isF?'合约':a[0];stamp=revision;commit.disabled=false
+}
+async function aiParse(raw,fallbackMsg=''){
+ const seq=++aiSeq,btn=el('quickAi')
+ if(btn){btn.disabled=true;btn.textContent='✨ AI 理解中…'}
+ read.innerHTML='<small style="color:#059669;font-weight:600">✨ 正在用 AI 智能理解这句话并结合账本成本推算…</small>'
+ try{
+  const r=await fetch('/ai_parse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:raw,today})})
+  const j=await r.json()
+  if(seq!==aiSeq)return
+  if(!r.ok||!j.ok||!j.tx)throw Error(j.error||fallbackMsg||'AI 未能识别这笔交易')
+  const t=j.tx,snap=linkedBook[t.date]||db.h[t.date]
+  const a=snap.a.find(y=>y[1]===t.name&&y[2]===t.cur)||[t.category||'其他',t.name,t.cur,0,0,0,0,0]
+  const out=calculateBook({...db,transactions:[...(db.transactions||[]),t]})[t.date].a.find(y=>y[1]===t.name&&y[2]===t.cur)
+  showPreview(t,a,out,j.summary||'AI 已解析并完成账本校验','✨ AI 智能解析'+(j.model?' · '+j.model:''))
+ }catch(e){
+  if(seq!==aiSeq)return
+  read.textContent=e.message||fallbackMsg||'未能理解，请补充数量、价格或币种。'
+ }finally{
+  if(seq===aiSeq&&btn){btn.disabled=false;btn.textContent='✨ AI 理解'}
+ }
+}
 function preview(){
  draft=null;commit.disabled=true
- if(!input.value.trim()){read.textContent='输入后，这里会预览持仓变化和累计盈亏。';return}
+ clearTimeout(aiTimer);aiSeq++
+ const raw=input.value.trim()
+ if(!raw){read.textContent='输入后，这里会预览持仓变化和累计盈亏（口语化表达会自动交给 AI 理解）。';return}
  try{
-  const {t,a,out,detail}=describe(input.value.trim())
-  const isF=a[0]==='合约'||out[0]==='合约'
-  read.innerHTML='<b>'+esc(t.name)+' · '+t.type+'</b><small>'+t.date+'　'+t.cur+'</small>'+line(isF?'名义敞口':'持仓数量',esc(isF?money(a[6]):a[5]??'未登记')+' → '+esc(isF?money(out[6]):out[5]))+(isF?line('占用保证金',esc(money(a[7]))+' → '+esc(money(out[7]))):'')+line('标的累计盈亏',profit(a[4])+' → '+profit(out[4]))+line('相对当前账面变动',profit(out[4]-a[4])+' '+t.cur)+'<p>'+esc(detail)+'</p>'
-  draft=t;draftCat=isF?'合约':a[0];stamp=revision;commit.disabled=false
- }catch(e){read.textContent=e.message}
+  const {t,a,out,detail}=describe(raw)
+  showPreview(t,a,out,detail,'本地秒算')
+ }catch(e){
+  if(raw.length>=4){
+   read.innerHTML='<small style="color:#64748b">正在等待输入停顿，即将自动交给 ✨ AI 理解…</small>'
+   aiTimer=setTimeout(()=>aiParse(raw,e.message),650)
+  }else{
+   read.textContent=e.message
+  }
+ }
 }
+el('quickAi').onclick=()=>{const raw=input.value.trim();if(raw){clearTimeout(aiTimer);aiParse(raw)}}
+input.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){const raw=input.value.trim();if(raw){clearTimeout(aiTimer);aiParse(raw)}}})
 el('quickOpen').onclick=()=>{if(document.body.classList.contains('masked'))return alert('请先切换至显示金额。');el('cashAccount').replaceChildren(new Option('不联动现金',''),...(db.pAccounts||[]).map(x=>new Option(x.id,x.id)));dlg.showModal();preview();input.focus()}
 el('quickExit').onclick=()=>dlg.close()
 input.oninput=preview
@@ -1619,7 +1665,7 @@ el('picP').onchange=async()=>{
  status.textContent='请核对证券名称、手续费及数量。识别原文 '+raw;preview()
  }catch{status.textContent='未能识别，请重试或输入文字。'}
 }
-dlg.querySelectorAll('.suggest').forEach((b,i)=>b.onclick=()=>{input.value=['今天把 BWET 合约平掉了，去掉手续费盈利20U，收益率10%','今天买入海康威视100股，每股35元，手续费5元','今天卖出中国船舶50股，单价36元，手续费5元'][i];preview()})
+dlg.querySelectorAll('.suggest').forEach((b,i)=>b.onclick=()=>{input.value=['715价格，3倍合约空bwet，持仓数量是1.11bwet，一共本金是270u','今天花了5000块钱买了3股茅台','谷歌清仓了，盈利7.78%'][i];preview()})
 commit.onclick=async()=>{
  if(!draft||saving||pending)return
  if(stamp!==revision){preview();return alert('账面数据已更新，请核对最新预览。')}

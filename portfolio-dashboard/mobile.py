@@ -114,9 +114,10 @@ def proxy(path):
     if k!=cur:sessions.pop(k,None);devices.pop(k,None)
   return {'list':[[k==cur,*devices.get(k,['',''])] for k,v in list(sessions.items()) if v>time.time()]}
 
- if path not in (['save','sync','ocr','restorePreview'] if request.method=='POST' else ['','extras','manifest.webmanifest','icon.png','sw.js','state','excel','quarterly','news','factors','quant','quant_refresh','quant_backtest']):abort(404)
+ if path not in (['save','sync','ocr','restorePreview','ai_parse','ai_review'] if request.method=='POST' else ['','extras','manifest.webmanifest','icon.png','sw.js','state','excel','quarterly','news','factors','quant','quant_refresh','quant_backtest']):abort(404)
  if request.method=='POST' and not request.is_json:abort(415)
- try:r=requests.request(request.method,origin+'/'+path,data=request.get_data(),headers={'Content-Type':'application/json','Origin':origin},timeout=35,allow_redirects=False)
+ qs=('?'+request.query_string.decode('utf-8')) if request.query_string else ''
+ try:r=requests.request(request.method,origin+'/'+path+qs,data=request.get_data(),headers={'Content-Type':'application/json','Origin':origin},timeout=60,allow_redirects=False)
  except requests.RequestException:return '本机账本暂时未启动',503
  res=Response(r.content,status=r.status_code,content_type=r.headers.get('Content-Type'))
  if 'Content-Disposition' in r.headers:res.headers['Content-Disposition']=r.headers['Content-Disposition']
