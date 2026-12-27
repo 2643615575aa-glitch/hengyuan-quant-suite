@@ -35,6 +35,11 @@ class CoinState:
     entry_day: str = ''
     entry_price: float = 0.0
     entry_cost: float = 0.0
+    # V3.8 盈利扩仓与阶梯止损状态（均带默认值，完全兼容旧版 state_v36.json）
+    entry_atr: float = 0.0
+    init_stop_dist: float = 0.0
+    target_budget: float = 0.0
+    adds_done: int = 0
 
 
 @dataclass

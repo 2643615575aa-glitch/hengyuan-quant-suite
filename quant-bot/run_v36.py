@@ -25,10 +25,10 @@ from strategy_v36 import (
     EXIT_BUFFER,
     CoinState,
     PortfolioState,
-    paper_execute,
     strength_at,
 )
-from strategy_v37 import decide_v37, is_crypto_symbol, multi_cov_at
+from strategy_v37 import is_crypto_symbol, multi_cov_at
+from strategy_v38 import decide_v38, paper_execute_v38, tiered_trail_k
 
 STATE_PATH = BOT_DIR / 'state_v36.json'
 TRADES_CSV = BOT_DIR / 'trades_v36.csv'
@@ -130,20 +130,24 @@ def execute_live(client: BinanceSpotClient, st: PortfolioState, sells, buys, cfg
         active_slots = sum(1 for sym in cfg.symbols if sym in st.coins and st.coins[sym].qty > 0)
         active_crypto = sum(1 for sym in cfg.symbols if sym in st.coins and st.coins[sym].qty > 0 and is_crypto_symbol(sym))
         slot_cap = min(len(cfg.symbols), cfg.max_slots) if cfg.max_slots > 0 else len(cfg.symbols)
-        for s, budget, width, _ in buys:
-            if active_slots >= slot_cap:
-                skips.append((day, s, 'slot_full_after_sell'))
-                continue
-            if cfg.crypto_cap > 0 and is_crypto_symbol(s) and active_crypto >= cfg.crypto_cap:
-                skips.append((day, s, 'crypto_cap_after_sell'))
-                continue
+        for item in buys:
+            s, budget, width, _, meta = item if len(item) == 5 else (*item, {})
+            is_add = bool(meta.get('is_add')) and s in st.coins and st.coins[s].qty > 0
+            if not is_add:
+                if active_slots >= slot_cap:
+                    skips.append((day, s, 'slot_full_after_sell'))
+                    continue
+                if cfg.crypto_cap > 0 and is_crypto_symbol(s) and active_crypto >= cfg.crypto_cap:
+                    skips.append((day, s, 'crypto_cap_after_sell'))
+                    continue
             flt = client.get_symbol_filters(s)
             min_n = max(12.0, flt['minNotional'])
             spend = min(budget, cfg.max_single_order_usdt, avail_usdt)
             if spend < min_n or spend * (1.0 - width) * (1.0 - EXIT_BUFFER) < flt['minNotional']:
                 skips.append((day, s, 'entry_floor'))
                 continue
-            cid = f'V37_{s}_{day.replace("-", "")}_B'
+            add_step = int(meta.get('add_step', 1)) if is_add else 0
+            cid = f'V38_{s}_{day.replace("-", "")}_A{add_step}' if is_add else f'V38_{s}_{day.replace("-", "")}_B'
             resp = client.market_buy_usdt(s, spend, client_order_id=cid, test_only=False)
             exec_qty = float(resp.get('executedQty', 0.0))
             spent = float(resp.get('cummulativeQuoteQty', 0.0))
@@ -154,16 +158,28 @@ def execute_live(client: BinanceSpotClient, st: PortfolioState, sells, buys, cfg
             st.cash = max(0.0, st.cash - spent)
             avail_usdt = max(0.0, avail_usdt - spent)
             cs = st.coins[s]
-            cs.qty = exec_qty
-            cs.stop = avg_px * (1.0 - width)
-            cs.retry = False
-            cs.entry_day = day
-            cs.entry_price = avg_px
-            cs.entry_cost = spent
-            active_slots += 1
-            if is_crypto_symbol(s):
-                active_crypto += 1
-            fills.append(dict(day=day, symbol=s, side='LIVE_BUY', qty=exec_qty, price=avg_px,
+            if is_add:
+                cs.qty += exec_qty
+                cs.entry_cost += spent
+                cs.adds_done = add_step
+                cs.stop = max(cs.stop, avg_px * (1.0 - width))
+                side_lbl = 'LIVE_ADD'
+            else:
+                cs.qty = exec_qty
+                cs.stop = avg_px * (1.0 - width)
+                cs.retry = False
+                cs.entry_day = day
+                cs.entry_price = avg_px
+                cs.entry_cost = spent
+                cs.entry_atr = float(meta.get('atr', 0.0))
+                cs.init_stop_dist = max(1e-9, avg_px - cs.stop)
+                cs.target_budget = float(meta.get('target_budget', spent))
+                cs.adds_done = 0
+                active_slots += 1
+                if is_crypto_symbol(s):
+                    active_crypto += 1
+                side_lbl = 'LIVE_BUY'
+            fills.append(dict(day=day, symbol=s, side=side_lbl, qty=exec_qty, price=avg_px,
                               usdt=spent, fee=spent * cfg.est_one_way_fee, pnl_usdt=0.0))
     return fills, skips
 
@@ -252,17 +268,29 @@ def run_once(cfg: Config, status_only: bool = False):
     fills, skips, scale_k = [], [], None
     circuit_tripped = False
 
+    use_v38 = cfg.strategy_version.upper().startswith('V3.8')
+    pyr_on = use_v38 and cfg.enable_pyramid
+    tier_on = use_v38 and cfg.enable_tiered_stop
+
     if first_init:
         for s in syms:
             st.coins[s].ref = mkt[s][0]
-        _, _, _, views, _ = decide_v37(st, mkt, ranks, cov, syms, cfg.est_one_way_fee, max_slots=cfg.max_slots, corr_cap=cfg.corr_cap, crypto_cap=cfg.crypto_cap)
+        _, _, _, views, _ = decide_v38(
+            st, mkt, ranks, cov, syms, cfg.est_one_way_fee,
+            max_slots=cfg.max_slots, corr_cap=cfg.corr_cap, crypto_cap=cfg.crypto_cap,
+            enable_pyramid=pyr_on, enable_tiered_stop=tier_on,
+        )
         for s in syms:
             views[s].action = 'INIT_WATCH'
             views[s].reason = f'首次初始化参考价（{views[s].reason}）'
         if not status_only:
             st.last_processed_day = report_day
     elif already_done:
-        _, _, _, views, _ = decide_v37(st, mkt, ranks, cov, syms, cfg.est_one_way_fee, max_slots=cfg.max_slots, corr_cap=cfg.corr_cap, crypto_cap=cfg.crypto_cap)
+        _, _, _, views, _ = decide_v38(
+            st, mkt, ranks, cov, syms, cfg.est_one_way_fee,
+            max_slots=cfg.max_slots, corr_cap=cfg.corr_cap, crypto_cap=cfg.crypto_cap,
+            enable_pyramid=pyr_on, enable_tiered_stop=tier_on,
+        )
         for s in syms:
             views[s].action = 'INIT_WATCH' if s in newly_added else 'ALREADY_DONE'
             views[s].reason = '新增标的已初始化参考价' if s in newly_added else '今日已处理，跳过防重'
@@ -284,14 +312,16 @@ def run_once(cfg: Config, status_only: bool = False):
         dd = eq_before / st.peak_equity - 1.0 if st.peak_equity > 0 else 0.0
         circuit_tripped = dd <= -cfg.max_portfolio_drawdown
 
-        new_st, sells, buys, views, scale_k = decide_v37(
+        new_st, sells, buys, views, scale_k = decide_v38(
             st, mkt, ranks, cov, syms, cfg.est_one_way_fee,
             max_slots=cfg.max_slots, corr_cap=cfg.corr_cap, crypto_cap=cfg.crypto_cap,
+            enable_pyramid=pyr_on, enable_tiered_stop=tier_on,
         )
         if circuit_tripped and buys:
-            for s, _, _, _ in buys:
+            for item in buys:
+                s = item[0]
                 views[s].action = 'BLOCKED'
-                views[s].reason = f'组合回撤熔断({dd:.1%})，暂停新开多仓'
+                views[s].reason = f'组合回撤熔断({dd:.1%})，暂停新开多仓与扩仓'
             buys = []
 
         if not status_only:
@@ -299,7 +329,7 @@ def run_once(cfg: Config, status_only: bool = False):
             if live:
                 fills, skips = execute_live(client, st, sells, buys, cfg, report_day)
             else:
-                fills, skips = paper_execute(st, sells, buys, spot_map, cfg.est_one_way_fee, report_day)
+                fills, skips = paper_execute_v38(st, sells, buys, spot_map, cfg.est_one_way_fee, report_day)
             st.last_processed_day = report_day
             for fl in fills:
                 append_csv(TRADES_CSV, {**fl, 'mode': mode_label})
@@ -326,12 +356,13 @@ def run_once(cfg: Config, status_only: bool = False):
     # 4. 生成报告与推送
     corr_txt = f'ρ<{cfg.corr_cap:.2f} · 多周期协方差' if cfg.corr_cap > 0 else '多周期协方差柔性控仓'
     ccap_txt = f' · 加密≤{cfg.crypto_cap}席' if cfg.crypto_cap > 0 else ''
+    v38_txt = ' · 盈利扩仓+阶梯止损' if (pyr_on and tier_on) else (' · 盈利扩仓' if pyr_on else (' · 阶梯止损' if tier_on else ''))
     lines = [
         f'# {cfg.strategy_version} 每日信号与账户报告（{report_day}）',
         '',
         f'- 运行模式：**{mode_label}** | 行情源：`{", ".join(sorted(sources))}`',
         f'- 统一现金池净值：**{total_eq:,.2f} USDT**（现金 {st.cash:,.2f}，初始 {cfg.initial_capital_usdt:,.2f}，收益 {total_eq / cfg.initial_capital_usdt - 1:+.2%}，回撤 {cur_dd:.2%}）',
-        f'- 持仓槽位：{pos_cnt} / {min(len(syms), cfg.max_slots)}（候选池 {len(syms)} 标的{ccap_txt} · {corr_txt}） | 今日成交：{len(fills)} 笔'
+        f'- 持仓槽位：{pos_cnt} / {min(len(syms), cfg.max_slots)}（候选池 {len(syms)} 标的{ccap_txt}{v38_txt} · {corr_txt}） | 今日成交：{len(fills)} 笔'
         + (f' | 新仓协方差缩放：{scale_k:.2f}' if scale_k is not None else '')
         + (' | **已触发回撤熔断**' if circuit_tripped else ''),
         '',

@@ -33,6 +33,7 @@ from strategy_v36 import (
     space,
 )
 from strategy_v37 import DEFAULT_CORR_CAP, DEFAULT_CRYPTO_CAP, DEFAULT_MAX_SLOTS, MULTI_COV_WINDOWS, _pair_corr
+from strategy_v38 import PYRAMID_STEPS, tiered_trail_k
 
 CACHE_DIR = BOT_DIR / 'backtest_cache'
 CACHE_TTL_SEC = 6 * 3600  # 日内最多缓存 6 小时，且跨自然日（北京时间）自动强制更新
@@ -675,18 +676,20 @@ def simulate_window(
     end_iso: str,
     need_curve: bool = False,
     *,
-    strategy_version: str = 'V3.7.2',
+    strategy_version: str = 'V3.8',
     max_slots: int = DEFAULT_MAX_SLOTS,
     corr_cap: float = DEFAULT_CORR_CAP,
     crypto_cap: int = 0,
     need_signal: bool = False,
 ) -> dict:
-    """在 [start_iso, end_iso] 区间内运行当前生效版本策略（默认 V3.7.2）与等权一直持有（无隐形再平衡）。"""
+    """在 [start_iso, end_iso] 区间内运行当前生效版本策略（默认 V3.8 方案二）与等权一直持有（无隐形再平衡）。"""
     syms = [a['symbol'] for a in assets]
     sym_idx = {s: i for i, s in enumerate(syms)}
     amap = {a['symbol']: a for a in assets}
     n = len(assets)
-    use_v37 = (strategy_version or 'V3.7.2').strip().upper() != 'V3.6'
+    sv = (strategy_version or 'V3.8').strip().upper()
+    use_v37 = sv != 'V3.6'
+    use_v38 = sv.startswith('V3.8')
     slot_div = min(n, max_slots) if (use_v37 and max_slots and max_slots > 0) else n
     crypto_set = {a['symbol'] for a in assets if a.get('market') == '加密'}
     eff_crypto_cap = crypto_cap if (use_v37 and crypto_cap and crypto_cap > 0 and len(crypto_set) < n) else 0
@@ -714,7 +717,7 @@ def simulate_window(
             bh_qty[s] = 0.0
             bh_cash += slot_cap
 
-    # --- 2) 策略状态（V3.7 动态跨资产池 / V3.6 兼容） ---
+    # --- 2) 策略状态（V3.8 盈利扩仓+阶梯止损 / V3.7 / V3.6 兼容） ---
     cash = INIT_CAPITAL
     qty = {s: 0.0 for s in syms}
     stop = {s: 0.0 for s in syms}
@@ -722,12 +725,16 @@ def simulate_window(
     cost_basis = {s: 0.0 for s in syms}
     entry_price = {s: 0.0 for s in syms}
     entry_day = {s: '' for s in syms}
+    entry_atr = {s: 0.0 for s in syms}
+    init_stop_dist = {s: 0.0 for s in syms}
+    target_budget = {s: 0.0 for s in syms}
+    adds_done = {s: 0 for s in syms}
     for s in syms:
         c0 = _latest_close_on_or_before(amap[s], start_iso)
         ref[s] = c0 if c0 else amap[s]['closes'][0]
 
     pending_sells = set()
-    pending_buys = {}  # s -> (budget_usdt, init_width)
+    pending_buys = {}  # s -> (budget_usdt, init_width, is_add, add_step, atr, base_budget)
     closed_trades = 0
     win_trades = 0
 
@@ -751,23 +758,38 @@ def simulate_window(
                 cost_basis[s] = 0.0
                 entry_price[s] = 0.0
                 entry_day[s] = ''
+                entry_atr[s] = 0.0
+                init_stop_dist[s] = 0.0
+                target_budget[s] = 0.0
+                adds_done[s] = 0
                 ref[s] = px
                 pending_sells.discard(s)
 
         for s in list(pending_buys):
             a = amap[s]
             if d in a['date_set']:
-                budget, init_w = pending_buys.pop(s)
+                budget, init_w, is_add, add_step, atr_v, base_b = pending_buys.pop(s)
                 spend = min(budget, cash)
-                if spend > 1e-6 and qty[s] == 0:
+                if spend > 1e-6:
                     px = a['opens'][d]
-                    qty[s] = (spend * (1.0 - ONE_WAY_FEE)) / px
-                    cash -= spend
-                    cost_basis[s] = spend
-                    entry_price[s] = px
-                    entry_day[s] = d
-                    stop[s] = px * (1.0 - init_w)
-                    ref[s] = px
+                    if is_add and qty[s] > 0:
+                        qty[s] += (spend * (1.0 - ONE_WAY_FEE)) / px
+                        cash -= spend
+                        cost_basis[s] += spend
+                        adds_done[s] = add_step
+                        stop[s] = max(stop[s], px * (1.0 - init_w))
+                    elif not is_add and qty[s] == 0:
+                        qty[s] = (spend * (1.0 - ONE_WAY_FEE)) / px
+                        cash -= spend
+                        cost_basis[s] = spend
+                        entry_price[s] = px
+                        entry_day[s] = d
+                        stop[s] = px * (1.0 - init_w)
+                        entry_atr[s] = atr_v
+                        init_stop_dist[s] = max(1e-9, px - stop[s])
+                        target_budget[s] = base_b
+                        adds_done[s] = 0
+                        ref[s] = px
 
         # Step B: 收盘按各自最新已知收盘价计算组合净值
         marks = {}
@@ -786,6 +808,7 @@ def simulate_window(
             break
 
         want_buy = []
+        want_add = []
         held_idx = []
         sig_by_sym = {}
 
@@ -809,15 +832,18 @@ def simulate_window(
 
             if qty[s] > 0:
                 new_ref = max(ref[s], c)
-                new_stop = max(stop[s], new_ref - TRAIL_K * a20)
+                tk = tiered_trail_k(c, entry_price[s], init_stop_dist[s], enabled=use_v38)
+                new_stop = max(stop[s], new_ref - tk * a20)
                 if not is_last:
                     ref[s] = new_ref
                     stop[s] = new_stop
                 pnl = (c / entry_price[s] - 1.0) if entry_price[s] > 0 else 0.0
                 stop_dist = ((c - new_stop) / c) if c > 0 else 0.0
+                r_mult = ((c - entry_price[s]) / init_stop_dist[s]) if (init_stop_dist[s] > 1e-12 and entry_price[s] > 0) else 0.0
                 if s in pending_sells or c <= new_stop:
                     if not is_last:
                         pending_sells.add(s)
+                        pending_buys.pop(s, None)
                     if is_last:
                         sig_by_sym[s] = dict(
                             symbol=s, name=a['name'], market=a['market'], currency=cur,
@@ -830,26 +856,47 @@ def simulate_window(
                             stop_dist=round(stop_dist, 4), buy_trigger=None, need_pct=None,
                             headline='已触发止损卖出信号（下一交易日开盘清仓）',
                             detail=(
-                                f'最新收盘 {_fmt_px(c, cur)} ≤ 锁定止损价 {_fmt_px(new_stop, cur)}'
+                                f'最新收盘 {_fmt_px(c, cur)} ≤ 锁定止损价 {_fmt_px(new_stop, cur)}（{tk:.1f}×ATR档）'
                                 f'（本轮 {entry_day[s]} @ {_fmt_px(entry_price[s], cur)} 入场，累计 {pnl*100:+.1f}%）'
                             ),
                             empty_note='若当前空仓：禁止抄底追买，等回调企稳并重新触发买入信号后再看',
                         )
                 else:
                     held_idx.append(sym_idx[s])
+                    # V3.8-A2 盈利扩仓触发判断
+                    add_triggered = None
+                    if (
+                        use_v38
+                        and s not in pending_buys
+                        and adds_done[s] < len(PYRAMID_STEPS)
+                        and entry_atr[s] > 1e-12
+                        and c > entry_price[s]
+                        and 0 < width <= MAX_WIDTH
+                    ):
+                        gain_atr = (c - entry_price[s]) / entry_atr[s]
+                        req_atr, ratio = PYRAMID_STEPS[adds_done[s]]
+                        if gain_atr >= req_atr:
+                            base_b = target_budget[s] if target_budget[s] > 0 else cost_basis[s]
+                            add_triggered = (s, base_b * ratio, width, adds_done[s] + 1, a20, base_b, req_atr, ratio)
+                            want_add.append(add_triggered)
                     if is_last:
+                        v38_note = f' · 浮盈 {r_mult:+.1f}R / {tk:.1f}×ATR止损 · 已扩仓 {adds_done[s]}/2' if use_v38 else ''
                         sig_by_sym[s] = dict(
                             symbol=s, name=a['name'], market=a['market'], currency=cur,
                             as_of_date=bar_day, latest_price=round(c, 6), ma200=round(ma, 6),
                             ma_gap=round(ma_gap, 4), atr20=round(a20, 6), stop_width=round(width, 4),
                             vol_blocked=width > MAX_WIDTH,
-                            action='HOLD', action_cn='持仓中 · 暂不卖出', badge='hold',
+                            action='HOLD', action_cn=('持仓中 · 触发盈利扩仓' if add_triggered else '持仓中 · 暂不卖出'),
+                            badge=('buy' if add_triggered else 'hold'),
                             in_position=True, entry_day=entry_day[s], entry_price=round(entry_price[s], 6),
                             float_pnl=round(pnl, 4), locked_stop=round(new_stop, 6),
                             stop_dist=round(stop_dist, 4), buy_trigger=None, need_pct=None,
-                            headline='趋势延续 · 算法当前持仓中（未跌破止损，继续持有不卖）',
+                            headline=(
+                                f'趋势走强 · 触发盈利扩仓第 {add_triggered[3]} 笔（+{add_triggered[6]:.0f}×ATR）'
+                                if add_triggered else '趋势延续 · 算法当前持仓中（未跌破止损，继续持有不卖）'
+                            ),
                             detail=(
-                                f'策略于 {entry_day[s]} @ {_fmt_px(entry_price[s], cur)} 入场，当前浮盈 {pnl*100:+.1f}%；'
+                                f'策略于 {entry_day[s]} @ {_fmt_px(entry_price[s], cur)} 入场，当前浮盈 {pnl*100:+.1f}%{v38_note}；'
                                 f'锁定止损价 {_fmt_px(new_stop, cur)}（自现价再跌 {stop_dist*100:.1f}% 才触发卖出）'
                             ),
                             empty_note=(
@@ -917,14 +964,14 @@ def simulate_window(
                         headline=hl, detail=dtl, empty_note='',
                     )
 
-        ranks = _strength_ranks(assets, d) if (want_buy or is_last) else {}
-        if want_buy and (cash > 1e-6 or is_last):
+        ranks = _strength_ranks(assets, d) if (want_buy or want_add or is_last) else {}
+        if (want_buy or want_add) and (cash > 1e-6 or is_last):
             cov = _cov_matrix(assets, d, use_multi_cov=use_v37, common_days=common_ret_days)
             base_slot = eq_strat / slot_div
 
-            # V3.7+ 动态择优：按动量排名降序筛选，执行总槽位上限（含待成交买单）+ 加密组席位上限 + 可选相关性去重
+            # V3.7+ 动态择优：按动量排名降序筛选，执行总槽位上限（含待成交新买单）+ 加密组席位上限 + 可选相关性去重
             ordered_buy = sorted(want_buy, key=lambda x: ranks.get(x[0], 0.5), reverse=True) if use_v37 else want_buy
-            selected_idx = list(held_idx) + [sym_idx[q] for q in pending_buys]
+            selected_idx = list(held_idx) + [sym_idx[q] for q, pb in pending_buys.items() if not pb[2]]
             crypto_used = sum(1 for k_i in selected_idx if syms[k_i] in crypto_set)
             free_slots = max(0, slot_div - len(selected_idx)) if use_v37 else len(ordered_buy)
 
@@ -972,11 +1019,13 @@ def simulate_window(
                     crypto_used += 1
                 accepted.append(item_b)
 
-            requested = sum(raw_budgets.values())
+            # 并入 V3.8-A2 盈利扩仓预算，与新开仓共同接受 40% 组合波动率上限与现金约束
+            add_budgets = {it[0]: it[1] for it in want_add}
+            requested = sum(raw_budgets.values()) + sum(add_budgets.values())
             scale = 0.0
             if requested > 0 and eq_strat > 0 and cash > 1e-6:
                 live_w = [qty[s] * marks[s] / eq_strat for s in syms]
-                new_w = [raw_budgets.get(s, 0.0) / eq_strat for s in syms]
+                new_w = [(raw_budgets.get(s, 0.0) + add_budgets.get(s, 0.0)) / eq_strat for s in syms]
                 scale = min(1.0, cash / requested, space(live_w, new_w, cov, VOL_CAP))
 
             if is_last:
@@ -1016,12 +1065,16 @@ def simulate_window(
                             detail=f'单标的已达标，按 {strategy_version} 组合风控暂缓开新仓',
                             empty_note='',
                         )
-            elif scale > 1e-6:
+            elif scale > 0.01:
                 for item_b in accepted:
-                    s, width = item_b[0], item_b[1]
+                    s, width, _, _, _, a20 = item_b[0], item_b[1], item_b[2], item_b[3], item_b[4], item_b[5]
                     b = raw_budgets[s] * scale
                     if b > 1e-6:
-                        pending_buys[s] = (b, width)
+                        pending_buys[s] = (b, width, False, 0, a20, raw_budgets[s])
+                for s, add_b, width, next_step, a20, base_b, _, _ in want_add:
+                    b = add_b * scale
+                    if b > 1e-6:
+                        pending_buys[s] = (b, width, True, next_step, a20, base_b)
 
         if is_last:
             for s in syms:
@@ -1229,8 +1282,9 @@ def run_backtest_query(raw_query: str, force_refresh: bool = False) -> dict:
     latest_end = min(a['dates'][-1] for a in assets)
     corr_desc = f'ρ<{corr_cap:.2f} 去重' if (corr_cap is not None and corr_cap > 0) else '多周期协方差柔性控仓'
     ccap_desc = f' · 加密≤{crypto_cap}席' if (crypto_cap and crypto_cap > 0) else ''
+    v38_desc = ' · 盈利扩仓(+2/+4ATR) + 阶梯止损(3R/5R)' if stag.upper().startswith('V3.8') else ' · 4×ATR锁定止损'
     strat_desc = (
-        f'{stag}（动态跨资产池 · 多周期协方差 20/60/120 · 最多持 {max_slots} 仓{ccap_desc} · {corr_desc} · MA200 + 3×ATR入场 / 4×ATR锁定止损）'
+        f'{stag}（动态跨资产池 · 多周期协方差 20/60/120 · 最多持 {max_slots} 仓{ccap_desc} · {corr_desc}{v38_desc}）'
         if stag != 'V3.6'
         else 'V3.6（统一现金池 + 相对强度分配 + MA200 + 3×ATR入场 / 4×ATR锁定止损 + 40%波动上限）'
     )

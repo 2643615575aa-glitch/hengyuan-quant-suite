@@ -32,7 +32,8 @@ from strategy_v36 import (
     PortfolioState,
     strength_at,
 )
-from strategy_v37 import decide_v37, is_crypto_symbol, multi_cov_at
+from strategy_v37 import is_crypto_symbol, multi_cov_at
+from strategy_v38 import PYRAMID_STEPS, decide_v38, tiered_trail_k
 
 WEB_DIR = BOT_DIR / 'web'
 STATE_PATH = BOT_DIR / 'state_v36.json'
@@ -121,9 +122,13 @@ def _fetch_live_snapshot(cfg: Config) -> dict:
         elif st.coins[s].ref <= 0:
             st.coins[s].ref = mkt[s][0]
 
-    _, _, _, views, _ = decide_v37(
+    use_v38 = cfg.strategy_version.upper().startswith('V3.8')
+    pyr_on = use_v38 and cfg.enable_pyramid
+    tier_on = use_v38 and cfg.enable_tiered_stop
+    _, _, _, views, _ = decide_v38(
         st, mkt, ranks, cov, syms, cfg.est_one_way_fee,
         max_slots=cfg.max_slots, corr_cap=cfg.corr_cap, crypto_cap=cfg.crypto_cap,
+        enable_pyramid=pyr_on, enable_tiered_stop=tier_on,
     )
 
     today_bjt = _today_bjt()
@@ -272,6 +277,16 @@ def build_payload(force_refresh: bool = False) -> dict:
         c['unrealized_pnl_usdt'] = round(unr, 2)
         c['unrealized_pnl_pct'] = unr_pct
         c['realized_pnl_usdt'] = round(realized, 2)
+        adds_done = int(getattr(cs, 'adds_done', 0)) if cs else 0
+        entry_atr = float(getattr(cs, 'entry_atr', 0.0)) if cs else 0.0
+        init_sd = float(getattr(cs, 'init_stop_dist', 0.0)) if cs else 0.0
+        c['adds_done'] = adds_done
+        c['trail_k'] = tiered_trail_k(spot, entry_price, init_sd, enabled=cfg.strategy_version.upper().startswith('V3.8') and cfg.enable_tiered_stop) if qty > 0 else 4.0
+        c['next_add_price'] = (
+            round(entry_price + PYRAMID_STEPS[adds_done][0] * entry_atr, 6)
+            if (qty > 0 and entry_price > 0 and entry_atr > 0 and adds_done < len(PYRAMID_STEPS))
+            else None
+        )
         c['holding_status'] = (
             'holding' if qty > 0
             else ('vol_blocked' if c.get('vol_blocked') else ('buy_signal' if c.get('action') == 'BUY' else 'flat'))
@@ -337,15 +352,19 @@ def build_payload(force_refresh: bool = False) -> dict:
 
     slot_cap = min(len(cfg.symbols), cfg.max_slots)
     ccap_txt = f' · 加密≤{cfg.crypto_cap}席' if cfg.crypto_cap > 0 else ''
+    use_v38 = cfg.strategy_version.upper().startswith('V3.8')
+    v38_txt = ' · 盈利扩仓+阶梯止损' if (use_v38 and cfg.enable_pyramid and cfg.enable_tiered_stop) else ''
     corr_txt = f'ρ<{cfg.corr_cap:.2f} · 多周期协方差' if cfg.corr_cap > 0 else '多周期协方差柔性控仓'
     return dict(
-        version=f'{cfg.strategy_version} 动态跨资产池（{len(cfg.symbols)}选{slot_cap}{ccap_txt} · {corr_txt}）',
+        version=f'{cfg.strategy_version} 动态跨资产池（{len(cfg.symbols)}选{slot_cap}{ccap_txt}{v38_txt} · {corr_txt}）',
         exchange=cfg.exchange,
         exchange_label=cfg.exchange_label,
         strategy_tag=cfg.strategy_version,
         max_slots=slot_cap,
         crypto_cap=cfg.crypto_cap,
         corr_cap=cfg.corr_cap,
+        enable_pyramid=use_v38 and cfg.enable_pyramid,
+        enable_tiered_stop=use_v38 and cfg.enable_tiered_stop,
         mode='LIVE 实盘' if cfg.is_live_armed else 'PAPER 模拟盘',
         is_live=cfg.is_live_armed,
         email_mode=cfg.email_mode,

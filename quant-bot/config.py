@@ -56,10 +56,12 @@ class Config:
 
     # 运行与风控开关
     exchange: str = 'binance'  # binance | gate
-    strategy_version: str = 'V3.7.2'
+    strategy_version: str = 'V3.8'
     max_slots: int = 4
     crypto_cap: int = 1  # 加密组最大同时持仓席位数（0 表示不限）
     corr_cap: float = 0.0  # <= 0 表示关闭硬相关性去重，仅由多周期协方差 40% 波动上限柔性控仓
+    enable_pyramid: bool = True  # V3.8-A2：盈利扩仓金字塔（+2ATR扩40% / +4ATR扩25%）
+    enable_tiered_stop: bool = True  # V3.8-F：阶梯追踪止损（3R收3.5ATR / 5R收3ATR）
     live_trading: bool = False
     live_confirm: str = 'NO'
     binance_testnet: bool = False
@@ -128,10 +130,12 @@ class Config:
         return cls(
             symbols=syms,
             exchange=ex,
-            strategy_version=os.environ.get('STRATEGY_VERSION', 'V3.7.2').strip().upper() or 'V3.7.2',
+            strategy_version=os.environ.get('STRATEGY_VERSION', 'V3.8').strip().upper() or 'V3.8',
             max_slots=int(_float('MAX_SLOTS', 4)),
             crypto_cap=int(_float('CRYPTO_CAP', 1)),
             corr_cap=corr_cap,
+            enable_pyramid=_bool('ENABLE_PYRAMID', True),
+            enable_tiered_stop=_bool('ENABLE_TIERED_STOP', True),
             live_trading=_bool('LIVE_TRADING', False),
             live_confirm=os.environ.get('LIVE_CONFIRM', 'NO').strip(),
             binance_testnet=_bool('BINANCE_TESTNET', False),
