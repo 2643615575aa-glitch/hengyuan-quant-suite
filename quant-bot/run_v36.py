@@ -28,7 +28,7 @@ from strategy_v36 import (
     paper_execute,
     strength_at,
 )
-from strategy_v37 import decide_v37, multi_cov_at
+from strategy_v37 import decide_v37, is_crypto_symbol, multi_cov_at
 
 STATE_PATH = BOT_DIR / 'state_v36.json'
 TRADES_CSV = BOT_DIR / 'trades_v36.csv'
@@ -82,7 +82,7 @@ def save_state(st: PortfolioState):
 
 
 def execute_live(client: BinanceSpotClient, st: PortfolioState, sells, buys, cfg: Config, day: str):
-    """实盘执行：先卖后买，新买单严格不超过昨日池内现金、单笔硬上限与实盘可用 USDT。"""
+    """实盘执行：先卖后买；支持部分成交余量追踪，卖出受阻时严禁新买单超额占用槽位。"""
     fills, skips = [], []
     free_bal = client.get_free_balances()
     pool_cash_before = st.cash
@@ -99,19 +99,44 @@ def execute_live(client: BinanceSpotClient, st: PortfolioState, sells, buys, cfg
             continue
         cid = f'V37_{s}_{day.replace("-", "")}_S'
         resp = client.market_sell_qty(s, sell_qty, client_order_id=cid, test_only=False)
-        exec_qty = float(resp.get('executedQty', sell_qty))
+        exec_qty = float(resp.get('executedQty', 0.0))
         proceeds = float(resp.get('cummulativeQuoteQty', 0.0))
-        avg_px = proceeds / exec_qty if exec_qty > 0 else px
-        pnl = proceeds - cs.entry_cost
+        if exec_qty <= 0:
+            cs.retry = True
+            skips.append((day, s, 'sell_zero_fill'))
+            continue
+        avg_px = proceeds / exec_qty if proceeds > 0 else px
+        sold_ratio = min(1.0, exec_qty / cs.qty) if cs.qty > 0 else 1.0
+        cost_closed = cs.entry_cost * sold_ratio
+        pnl = proceeds - cost_closed
         st.cash += proceeds
         fills.append(dict(day=day, symbol=s, side='LIVE_SELL', qty=exec_qty, price=avg_px,
                           usdt=proceeds, fee=proceeds * cfg.est_one_way_fee, pnl_usdt=pnl))
-        st.coins[s] = CoinState(ref=cs.ref)
+        rem_qty = max(0.0, cs.qty - exec_qty)
+        step = flt.get('stepSize', 0.0) or 0.0
+        # 若发生部分成交且剩余仓位仍达到交易所最小成交额，保留余量并标记次日继续重试卖出
+        if rem_qty > max(1e-12, step) and rem_qty * avg_px >= flt['minNotional']:
+            cs.qty = rem_qty
+            cs.entry_cost = max(0.0, cs.entry_cost - cost_closed)
+            cs.retry = True
+            skips.append((day, s, 'sell_partial_rem'))
+        else:
+            st.coins[s] = CoinState(ref=cs.ref)
 
     if buys:
         free_bal = client.get_free_balances()
         avail_usdt = min(pool_cash_before, free_bal.get('USDT', 0.0) * 0.995)
+        # 卖出完成后按真实剩余持仓重新核算已用槽位与加密席位，防止 exit_blocked 导致超配
+        active_slots = sum(1 for sym in cfg.symbols if sym in st.coins and st.coins[sym].qty > 0)
+        active_crypto = sum(1 for sym in cfg.symbols if sym in st.coins and st.coins[sym].qty > 0 and is_crypto_symbol(sym))
+        slot_cap = min(len(cfg.symbols), cfg.max_slots) if cfg.max_slots > 0 else len(cfg.symbols)
         for s, budget, width, _ in buys:
+            if active_slots >= slot_cap:
+                skips.append((day, s, 'slot_full_after_sell'))
+                continue
+            if cfg.crypto_cap > 0 and is_crypto_symbol(s) and active_crypto >= cfg.crypto_cap:
+                skips.append((day, s, 'crypto_cap_after_sell'))
+                continue
             flt = client.get_symbol_filters(s)
             min_n = max(12.0, flt['minNotional'])
             spend = min(budget, cfg.max_single_order_usdt, avail_usdt)
@@ -121,8 +146,11 @@ def execute_live(client: BinanceSpotClient, st: PortfolioState, sells, buys, cfg
             cid = f'V37_{s}_{day.replace("-", "")}_B'
             resp = client.market_buy_usdt(s, spend, client_order_id=cid, test_only=False)
             exec_qty = float(resp.get('executedQty', 0.0))
-            spent = float(resp.get('cummulativeQuoteQty', spend))
-            avg_px = spent / exec_qty if exec_qty > 0 else client.get_price(s)
+            spent = float(resp.get('cummulativeQuoteQty', 0.0))
+            if exec_qty <= 0 or spent <= 0:
+                skips.append((day, s, 'buy_zero_fill'))
+                continue
+            avg_px = spent / exec_qty
             st.cash = max(0.0, st.cash - spent)
             avail_usdt = max(0.0, avail_usdt - spent)
             cs = st.coins[s]
@@ -132,6 +160,9 @@ def execute_live(client: BinanceSpotClient, st: PortfolioState, sells, buys, cfg
             cs.entry_day = day
             cs.entry_price = avg_px
             cs.entry_cost = spent
+            active_slots += 1
+            if is_crypto_symbol(s):
+                active_crypto += 1
             fills.append(dict(day=day, symbol=s, side='LIVE_BUY', qty=exec_qty, price=avg_px,
                               usdt=spent, fee=spent * cfg.est_one_way_fee, pnl_usdt=0.0))
     return fills, skips

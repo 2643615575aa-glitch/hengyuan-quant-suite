@@ -102,6 +102,77 @@ class TestV37Engine(unittest.TestCase):
         self.assertEqual(views['BTCUSDT'].action, 'HOLD')
         self.assertGreaterEqual(new_st.coins['BTCUSDT'].stop, 110.0)
 
+    def test_execute_live_partial_sell_and_exit_blocked_slot_guard(self):
+        """实盘卖出部分成交应保留余量并置 retry=True；卖出受阻(exit_blocked)时禁止买单超占槽位或加密席位。"""
+        from config import Config
+        from run_v36 import execute_live
+
+        class DummyClient:
+            def __init__(self, mode):
+                self.mode = mode
+                self.buy_calls = []
+
+            def get_free_balances(self):
+                if self.mode == 'partial':
+                    return {'BTC': 1.0, 'USDT': 500.0}
+                return {'BTC': 0.00001, 'USDT': 500.0}  # 余额不足触发 exit_blocked
+
+            def get_symbol_filters(self, sym):
+                base = sym.replace('USDT', '')
+                return {'baseAsset': base, 'quoteAsset': 'USDT', 'stepSize': 0.001, 'minQty': 0.001, 'minNotional': 10.0}
+
+            def get_price(self, sym):
+                return 100.0
+
+            def market_sell_qty(self, sym, qty, client_order_id, test_only=False):
+                # 仅部分成交 0.4 个（剩余 0.6 个 = $60 >= minNotional）
+                return {'executedQty': '0.4', 'cummulativeQuoteQty': '40.0'}
+
+            def market_buy_usdt(self, sym, usdt_amount, client_order_id, test_only=False):
+                self.buy_calls.append(sym)
+                return {'executedQty': str(usdt_amount / 100.0), 'cummulativeQuoteQty': str(usdt_amount)}
+
+        # 1) 部分成交余量保留 + 按比例扣成本
+        cfg = Config(symbols=('BTCUSDT', 'ETHUSDT', 'POPMARTBUSDT'), max_slots=2, crypto_cap=1, max_single_order_usdt=160.0)
+        st1 = PortfolioState(
+            cash=300.0,
+            coins={
+                'BTCUSDT': CoinState(qty=1.0, stop=95.0, ref=110.0, entry_price=80.0, entry_cost=80.0),
+                'ETHUSDT': CoinState(ref=100.0),
+                'POPMARTBUSDT': CoinState(ref=100.0),
+            },
+        )
+        cli1 = DummyClient('partial')
+        fills1, skips1 = execute_live(cli1, st1, ['BTCUSDT'], [('ETHUSDT', 100.0, 0.15, 0.0)], cfg, '2026-12-27')
+        self.assertEqual(len(fills1), 1)
+        self.assertAlmostEqual(fills1[0]['pnl_usdt'], 8.0, places=4)  # 40 - 80*0.4 = +8
+        self.assertAlmostEqual(st1.coins['BTCUSDT'].qty, 0.6, places=6)
+        self.assertAlmostEqual(st1.coins['BTCUSDT'].entry_cost, 48.0, places=4)
+        self.assertTrue(st1.coins['BTCUSDT'].retry)
+        # BTC 未清完仍占加密 1 席，ETH 买单必须被拦截
+        self.assertEqual(cli1.buy_calls, [])
+        self.assertTrue(any(r == 'crypto_cap_after_sell' for _, _, r in skips1))
+
+        # 2) exit_blocked 时同样不释放加密席位，但允许非加密标的在未满槽位时买入
+        st2 = PortfolioState(
+            cash=300.0,
+            coins={
+                'BTCUSDT': CoinState(qty=1.0, stop=95.0, ref=110.0, entry_price=80.0, entry_cost=80.0),
+                'ETHUSDT': CoinState(ref=100.0),
+                'POPMARTBUSDT': CoinState(ref=100.0),
+            },
+        )
+        cli2 = DummyClient('blocked')
+        fills2, skips2 = execute_live(
+            cli2, st2, ['BTCUSDT'],
+            [('ETHUSDT', 100.0, 0.15, 0.0), ('POPMARTBUSDT', 100.0, 0.15, 0.0)],
+            cfg, '2026-12-27',
+        )
+        self.assertTrue(st2.coins['BTCUSDT'].retry)
+        self.assertEqual(cli2.buy_calls, ['POPMARTBUSDT'])
+        self.assertTrue(any(s == 'BTCUSDT' and r == 'exit_blocked' for _, s, r in skips2))
+        self.assertTrue(any(s == 'ETHUSDT' and r == 'crypto_cap_after_sell' for _, s, r in skips2))
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
