@@ -34,6 +34,7 @@ class BinanceSpotClient:
         if api_key:
             self.session.headers.update({'X-MBX-APIKEY': api_key})
         if proxy:
+            self.session.trust_env = False
             self.session.proxies = {'http': proxy, 'https': proxy}
         self._filters_cache = {}
         self._time_offset_ms = None

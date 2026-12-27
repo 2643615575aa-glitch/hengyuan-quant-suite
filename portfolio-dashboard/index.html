@@ -1,4 +1,4 @@
-<!doctype html><html lang=zh><meta charset=utf-8><meta name="hy-build" content="20261223.3"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="衡远资本"><meta name="theme-color" content="#eaf2f8"><script>addEventListener("beforeinstallprompt",e=>{e.preventDefault();window.hyOffer=e})</script><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon.png"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>衡远资本 · HENGYUAN CAPITAL</title>
+<!doctype html><html lang=zh><meta charset=utf-8><meta name="hy-build" content="20261227.1"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="衡远资本"><meta name="theme-color" content="#eaf2f8"><script>addEventListener("beforeinstallprompt",e=>{e.preventDefault();window.hyOffer=e})</script><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon.png"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>衡远资本 · HENGYUAN CAPITAL</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f5f6fa;color:#182442;font:14px/1.65 "Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}main,nav{width:min(1180px,94%);margin:auto}header,article,dialog{background:white;border:1px solid #e6e9f1}nav,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}nav{min-height:74px;padding:10px 0}strong{font-size:19px}i{display:inline-block;background:#444eef;color:white;padding:3px 10px;border-radius:10px;margin-right:10px;font-style:normal}button,input,select{font:inherit;padding:8px 13px;border:1px solid #dde2ed;border-radius:9px;background:white;color:inherit}button{cursor:pointer}button:hover{border-color:#4955ef;color:#4955ef}.primary,.primary:hover{background:#4854ee;color:white}h1{font-size:25px;margin:0}h2{font-size:16px;margin:0 0 14px}small,p{color:#748099;font-size:13px}main{padding:28px 0}.grid{display:grid;grid-template-columns:1.8fr 1fr;gap:18px;margin:20px 0}article{padding:22px;border-radius:17px;min-width:0;box-shadow:0 4px 14px #15268004}.hero{background:linear-gradient(115deg,#172544,#2b397a);color:white;display:flex;flex-wrap:wrap;gap:20px;align-items:center;margin-top:22px;padding:26px}.hero div{flex:1;min-width:120px}.hero div:first-child{flex:1.8;min-width:210px}.hero small{color:#c3ccef}b{display:block;font:600 20px/1.7 Arial}.hero div:first-child b{font-size:33px}.up{color:#de4756}.down{color:#088969}.hero .up{color:#ff9797}.hero .down{color:#5ce6bd}.tabs{background:#f2f4fa;padding:3px;border-radius:9px}.tabs button{padding:4px 15px;border:none;background:transparent}.tabs .on{background:white;color:#454ded;box-shadow:0 1px 4px #18244220}.ring{width:158px;height:158px;margin:18px auto;border-radius:100%;display:grid;place-items:center}.ring div{background:white;width:122px;height:122px;border-radius:50%;display:grid;place-content:center;text-align:center}.dot{display:inline-block;width:10px;height:10px;border-radius:4px;margin-right:8px}.legend{margin:5px 0}table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:right}td,th{padding:12px;border-bottom:1px solid #edf0f6}th{background:#f6f8fc;font-size:13px;color:#677490}td:first-child,th:first-child{text-align:left}dialog{border-radius:18px;width:min(480px,95%);padding:26px;color:inherit}dialog::backdrop{background:#10193470}label{display:block;margin:12px 0}label input{display:block;width:100%}summary{cursor:pointer;margin:16px 0;color:#4955ce}#bars{height:226px;display:flex;position:relative;gap:1%;margin:16px 0 32px;background:repeating-linear-gradient(#edf0f6 0 1px,transparent 1px 25%)}.slot{flex:1;position:relative;min-width:0}.bar{position:absolute;width:85%;left:7%;border-radius:4px}.slot:hover{background:#4754ee10}.slot small{position:absolute;top:103%;width:100%;text-align:center;font-size:11px;white-space:nowrap}#badge{background:#fff0d8;color:#956218;padding:4px 9px;border-radius:7px;font-size:12px}@media(max-width:850px){.grid{grid-template-columns:1fr}article{padding:14px}.hero{padding:18px}nav button{font-size:12px;padding:6px}.slot small{font-size:9px}}
 </style><style>
@@ -253,6 +253,8 @@ body.masked main>:not(#tools5){visibility:hidden}body.masked main:after{display:
     <button id="q36_refresh" class="qd-btn">↻ 同步币安现价</button>
   </div>
 
+  <div class="qd-bterr" id="q36_healthErr" hidden></div>
+
   <div class="qd-hero">
     <div class="qd-glass qd-hmain">
       <div>
@@ -505,11 +507,12 @@ function renderCurvesQ(d){
 function renderQ(d){
  lastQData=d
  const snap=d.snapshot||{coins:[],sources:[]},coins=snap.coins||[]
- const mb=G('q36_mode');mb.className='qd-sp'+(d.is_live?'':' paper')
+ const mb=G('q36_mode');mb.className='qd-sp'+(d.health_alert?' err':(d.is_live?'':' paper'))
+ const he=G('q36_healthErr');if(he){he.hidden=!d.health_alert;he.textContent=d.health_alert?('⚠️ '+d.health_alert):''}
  const stag=d.strategy_tag||activeStag||'策略',slots=d.max_slots||d.total_symbols
  const ccapDesc=(d.crypto_cap&&d.crypto_cap>0)?` · 加密≤${d.crypto_cap}席`:''
  syncStag(stag,d)
- G('q36_modeTxt').textContent=(d.is_live?'实盘自动运行':'模拟盘运行')+' · '+stag
+ G('q36_modeTxt').textContent=(d.health_alert?'巡检异常中断':(d.is_live?'实盘自动运行':'模拟盘运行'))+' · '+stag
  G('q36_title').textContent='我的量化组合 · '+stag
  G('q36_radarTitle').textContent=`${d.total_symbols} 标的实时买卖触发价 & 持仓盈亏（最多持 ${slots} 仓${ccapDesc}）`
  G('q36_email').textContent=EM[d.email_mode]||('邮件: '+d.email_mode)

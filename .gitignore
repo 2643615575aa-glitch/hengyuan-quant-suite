@@ -33,3 +33,6 @@ venv/
 .idea/
 .DS_Store
 Thumbs.db
+
+binance_node_backup.json
+last_run_status.json

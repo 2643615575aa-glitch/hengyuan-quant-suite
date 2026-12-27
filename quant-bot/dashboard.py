@@ -41,6 +41,7 @@ EQUITY_CSV = BOT_DIR / 'equity_v36.csv'
 REPORTS_DIR = BOT_DIR / 'reports_v36'
 LOG_PATH = BOT_DIR / 'scheduler.log'
 SNAPSHOT_CACHE = BOT_DIR / 'web_snapshot.json'
+HEALTH_PATH = BOT_DIR / 'last_run_status.json'
 
 _LOCK = threading.Lock()
 
@@ -311,6 +312,29 @@ def build_payload(force_refresh: bool = False) -> dict:
         lines = LOG_PATH.read_text(encoding='utf-8', errors='replace').splitlines()
         log_tail = '\n'.join(lines[-80:])
 
+    # 巡检健康状态检测：一旦最近一次定时巡检报错或停更超过 1 天，立刻在网站顶部亮红告警
+    health_alert = ''
+    health_info = {}
+    if HEALTH_PATH.exists():
+        try:
+            health_info = json.loads(HEALTH_PATH.read_text(encoding='utf-8'))
+        except Exception:
+            health_info = {}
+    if health_info and not health_info.get('ok', True):
+        cnt = health_info.get('consecutive_failures', 1)
+        health_alert = f"最近定时巡检失败（连续 {cnt} 次，{health_info.get('time', '')}）：{health_info.get('error', '')}"
+    elif st.last_processed_day:
+        try:
+            lag_days = (datetime.now(timezone.utc).date() - datetime.strptime(st.last_processed_day, '%Y-%m-%d').date()).days
+            if lag_days > 1:
+                health_alert = f"实盘巡检已停更 {lag_days - 1} 天（最后成功处理日线：{st.last_processed_day}），请检查运行日志与代理节点！"
+        except Exception:
+            pass
+    if not health_alert and not health_info and log_tail:
+        exit_lines = [ln for ln in log_tail.splitlines() if 'Exit code:' in ln]
+        if exit_lines and 'Exit code: 0' not in exit_lines[-1]:
+            health_alert = f"最近一次定时任务异常退出（{exit_lines[-1].strip()}），请检查运行日志！"
+
     slot_cap = min(len(cfg.symbols), cfg.max_slots)
     ccap_txt = f' · 加密≤{cfg.crypto_cap}席' if cfg.crypto_cap > 0 else ''
     corr_txt = f'ρ<{cfg.corr_cap:.2f} · 多周期协方差' if cfg.corr_cap > 0 else '多周期协方差柔性控仓'
@@ -347,6 +371,8 @@ def build_payload(force_refresh: bool = False) -> dict:
         reports=reports,
         report_contents=report_contents,
         log_tail=log_tail,
+        health_alert=health_alert,
+        health_info=health_info,
     )
 
 

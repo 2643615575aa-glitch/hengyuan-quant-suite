@@ -16,7 +16,7 @@ from pathlib import Path
 
 from binance_client import BinanceSpotClient
 from config import BOT_DIR, Config
-from dedicated_proxy import dedicated_binance_proxy
+from dedicated_proxy import BACKUP_NODE_CONFIG, NODE_CONFIG, dedicated_binance_proxy
 from gate_client import GateSpotClient
 from market_data import get_daily_bars_and_spot
 from notifier import push_notifications, save_report
@@ -34,6 +34,7 @@ STATE_PATH = BOT_DIR / 'state_v36.json'
 TRADES_CSV = BOT_DIR / 'trades_v36.csv'
 EQUITY_CSV = BOT_DIR / 'equity_v36.csv'
 REPORTS_DIR = BOT_DIR / 'reports_v36'
+HEALTH_PATH = BOT_DIR / 'last_run_status.json'
 
 
 def fmt_px(x: float) -> str:
@@ -341,6 +342,44 @@ def run_once(cfg: Config, status_only: bool = False):
                     print(f'[已推送通知] {", ".join(sent)}')
 
 
+def _record_health(ok: bool, *, report_day: str = '', error: str = '', proxy_used: str = ''):
+    prev = {}
+    if HEALTH_PATH.exists():
+        try:
+            prev = json.loads(HEALTH_PATH.read_text(encoding='utf-8'))
+        except Exception:
+            prev = {}
+    fails = 0 if ok else int(prev.get('consecutive_failures', 0)) + 1
+    obj = {
+        'ok': ok,
+        'time': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+        'report_day': report_day or prev.get('report_day', ''),
+        'proxy_used': proxy_used,
+        'error': '' if ok else error[:400],
+        'consecutive_failures': fails,
+    }
+    atomic_write_json(HEALTH_PATH, obj)
+    return obj
+
+
+def _send_failure_alert(cfg: Config, err_msg: str, fails: int):
+    """实盘/定时运行报错时强制发告警邮件或 Webhook（即便 EMAIL_MODE=off 也必须通知）。"""
+    title = f'【紧急告警】{cfg.strategy_version} 实盘巡检失败（连续第 {fails} 次）'
+    body = (
+        f'# {cfg.strategy_version} 实盘巡检异常告警\n\n'
+        f'- 发生时间：{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}\n'
+        f'- 连续失败次数：{fails} 次\n'
+        f'- 错误详情：`{err_msg[:500]}`\n\n'
+        f'请检查节点 IP 是否被币安限制（HTTP 451）或白名单是否变动。\n'
+    )
+    try:
+        sent = push_notifications(cfg, title, body)
+        if sent:
+            print(f'[已发送异常告警] {", ".join(sent)}')
+    except Exception as mail_err:
+        print(f'[告警推送失败] {mail_err}')
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--status', action='store_true', help='只读查看状态，不写入账本或下单')
@@ -353,12 +392,47 @@ def main():
         print('[OK] 已发送测试通知到:' if sent else '[提示] 未配置推送通道', ', '.join(sent))
         return
 
-    with dedicated_binance_proxy(cfg.https_proxy) as proxy_url:
-        run_cfg = replace(cfg, https_proxy=proxy_url)
-        if args.test_exchange:
-            test_binance_connection(run_cfg)
-        else:
-            run_once(run_cfg, status_only=args.status)
+    try:
+        # 三层容灾：主专属节点(日本 10818) -> 独立备用节点(香港 10819) -> 本机代理(10808)
+        stages = []
+        if NODE_CONFIG.exists():
+            stages.append(('主专属节点', NODE_CONFIG))
+        if BACKUP_NODE_CONFIG.exists():
+            stages.append(('备用专属节点', BACKUP_NODE_CONFIG))
+        if cfg.https_proxy:
+            stages.append(('本机代理', None))
+        if not stages:
+            stages.append(('默认直连', None))
+
+        for idx, (stage_name, cfg_path) in enumerate(stages):
+            ctx = (
+                dedicated_binance_proxy(cfg.https_proxy, config_path=cfg_path)
+                if cfg_path is not None else nullcontext(cfg.https_proxy)
+            )
+            try:
+                with ctx as proxy_url:
+                    run_cfg = replace(cfg, https_proxy=proxy_url)
+                    if args.test_exchange:
+                        test_binance_connection(run_cfg)
+                    else:
+                        run_once(run_cfg, status_only=args.status)
+                    if not args.status and not args.test_exchange:
+                        st = load_or_init_state(cfg)
+                        _record_health(True, report_day=st.last_processed_day, proxy_used=f'{stage_name} ({proxy_url})')
+                    break
+            except Exception as exc:
+                msg = str(exc)
+                is_net_or_451 = any(k in msg for k in ('451', 'ProxyError', 'ReadTimeout', 'ConnectTimeout', 'ConnectionError', '403', '专属代理启动失败', 'timed out'))
+                if idx + 1 < len(stages) and is_net_or_451:
+                    next_name = stages[idx + 1][0]
+                    print(f'[容灾切换] {stage_name} 异常 ({msg[:120]})，自动切换至 {next_name} 重试…')
+                    continue
+                raise
+    except Exception as exc:
+        if not args.status and not args.test_exchange:
+            h = _record_health(False, error=str(exc))
+            _send_failure_alert(cfg, str(exc), h['consecutive_failures'])
+        raise
 
 
 if __name__ == '__main__':

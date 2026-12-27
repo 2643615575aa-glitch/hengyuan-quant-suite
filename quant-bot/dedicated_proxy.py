@@ -13,6 +13,7 @@ import time
 
 BOT_DIR = Path(__file__).resolve().parent
 NODE_CONFIG = BOT_DIR / 'binance_node.json'
+BACKUP_NODE_CONFIG = BOT_DIR / 'binance_node_backup.json'
 SING_BOX_CANDIDATES = (
     Path(r'D:\v2rayN\bin\sing_box\sing-box.exe'),
     Path(r'C:\v2rayN\bin\sing_box\sing-box.exe'),
@@ -38,21 +39,22 @@ def _wait_port(host: str, port: int, timeout: float = 6.0) -> bool:
 
 
 @contextmanager
-def dedicated_binance_proxy(fallback_proxy: str = ''):
-    """若存在 binance_node.json 与 sing-box.exe，则拉起专属代理并返回其 URL；否则回退原代理。"""
+def dedicated_binance_proxy(fallback_proxy: str = '', config_path: Path | None = None):
+    """若存在节点配置与 sing-box.exe，则拉起专属代理并返回其 URL；否则回退原代理。"""
     exe = _find_sing_box()
-    if not NODE_CONFIG.exists() or exe is None:
+    target_cfg = config_path or NODE_CONFIG
+    if not target_cfg.exists() or exe is None:
         yield fallback_proxy
         return
 
-    cfg = json.loads(NODE_CONFIG.read_text(encoding='utf-8'))
+    cfg = json.loads(target_cfg.read_text(encoding='utf-8'))
     inb = cfg['inbounds'][0]
     host = inb.get('listen', '127.0.0.1')
     port = int(inb['listen_port'])
 
     creationflags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
     proc = subprocess.Popen(
-        [str(exe), 'run', '-c', str(NODE_CONFIG)],
+        [str(exe), 'run', '-c', str(target_cfg)],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
         creationflags=creationflags,

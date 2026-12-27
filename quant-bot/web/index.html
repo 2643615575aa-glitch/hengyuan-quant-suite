@@ -667,11 +667,19 @@ async function loadData(refresh = false) {
 function render(d) {
   const snap = d.snapshot || { coins: [], sources: [] };
   const mp = document.getElementById('modePill');
-  mp.className = 'status-pill ' + (d.is_live ? '' : 'paper');
+  const errB = document.getElementById('errBanner');
+  if (d.health_alert) {
+    errB.textContent = '⚠️ ' + d.health_alert;
+    errB.style.display = 'block';
+  } else {
+    errB.style.display = 'none';
+  }
+  mp.className = 'status-pill ' + (d.health_alert ? '' : (d.is_live ? '' : 'paper'));
+  if (d.health_alert) mp.style.color = 'var(--red)'; else mp.style.color = '';
   const stag = d.strategy_tag || activeStag || '策略';
   syncStag(stag, d);
   const slots = d.max_slots || d.total_symbols;
-  document.getElementById('modeText').textContent = (d.is_live ? '实盘自动运行' : '模拟盘运行') + ' · ' + stag;
+  document.getElementById('modeText').textContent = (d.health_alert ? '巡检异常中断' : (d.is_live ? '实盘自动运行' : '模拟盘运行')) + ' · ' + stag;
   document.getElementById('radarTitle').textContent = `${d.total_symbols} 标的实时触发雷达（动态择优 · 最多持 ${slots} 仓）`;
   document.getElementById('emailPill').textContent = EMAIL_TEXT[d.email_mode] || ('邮件: ' + d.email_mode);
   document.getElementById('subLine').textContent =
