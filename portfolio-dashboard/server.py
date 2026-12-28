@@ -1,4 +1,4 @@
-import extras,re,ai_parser
+import extras,re,ai_parser,cockpit
 import ledger
 import analytics5
 import quarterly
@@ -78,7 +78,12 @@ def sync():
  if not busy.acquire(False):return
  try:
   with connection() as c:
-   sym=read(c)[1].get('symbols',{})
+   book=read(c)[1];sym=dict(book.get('symbols',{}))
+   latest=max(book['h'])
+   for a in ledger.derived(book).get(latest,book['h'][latest])['a']:
+    if a[0] not in ('美股','A 股'):continue
+    if a[1] in ('谷歌','谷歌A','Google','Alphabet'):sym.setdefault(a[1],'usGOOGL')
+    if len(a)>8 and a[8] and re.fullmatch('us[A-Z]{1,8}|s[hz][0-9]{6}',a[8]):sym.setdefault(a[1],a[8])
   for code in set(sym.values()):
    if re.fullmatch('us[A-Z]{1,8}',code):quarterly.companies[code[2:]]=('stocks/'+code[2:].lower(),'USD')
    elif re.fullmatch('s[hz][0-9]{6}',code):quarterly.companies[code[2:]]=('quote/'+('sha/' if code.startswith('sh') else 'she/')+code[2:],'CNY')
@@ -126,6 +131,18 @@ def sync():
    logging.info(msg+' quotes=%s',len(good))
  except Exception:logging.exception('sync')
  finally:busy.release()
+def _maybe_send_daily_brief(t):
+ """每日 08:15（北京时间）自动推送一次精简晨报（防重复文件记录当日日期）。"""
+ if t.hour<8 or (t.hour==8 and t.minute<15):return
+ flag=data/'last_brief_day.txt'
+ today_s=str(t.date())
+ if flag.exists() and flag.read_text(encoding='utf8').strip()==today_s:return
+ try:
+  with connection() as c:_,b,_=read(c)
+  res=cockpit.send_morning_brief(b)
+  flag.write_text(today_s,encoding='utf8')
+  logging.info('morning_brief sent=%s err=%s',res.get('sent'),res.get('errors'))
+ except Exception:logging.exception('morning_brief')
 def worker():
  prev=None
  while True:
@@ -133,6 +150,7 @@ def worker():
   if slot!=prev or (data/'refresh.flag').exists():
    (data/'refresh.flag').unlink(missing_ok=True)
    sync();prev=slot
+  _maybe_send_daily_brief(t)
   time.sleep(45)
 def validate(b):
  for key in ('transactions','diary','watchlist'):
@@ -180,18 +198,33 @@ class Handler(BaseHTTPRequestHandler):
   if self.path=='/news':
    file=data/'disclosures.json'
    return self.reply(json.loads(file.read_bytes()) if file.exists() else dict(rows=[],failed=[]))
+  if self.path.startswith('/cockpit'):
+   try:
+    force=('refresh=1' in self.path)
+    fast=('fast=1' in self.path)
+    with connection() as c:_,b,_=read(c)
+    return self.reply(cockpit.build_cockpit(b,include_v38=not fast,force_v38=force))
+   except Exception as e:
+    logging.exception('cockpit')
+    return self.reply({'error':f'驾驶舱加载失败：{e}'},500)
+  if self.path=='/morning_brief':
+   try:
+    with connection() as c:_,b,_=read(c)
+    title,text=cockpit.build_morning_brief(b)
+    return self.reply({'ok':True,'title':title,'text':text})
+   except Exception as e:return self.reply({'ok':False,'error':str(e)},500)
   if self.path.startswith('/quant_backtest'):
    try:
     qstr=self.path.split('?',1)[1] if '?' in self.path else ''
     r=requests.get(f'http://127.0.0.1:8787/api/backtest?{qstr}',timeout=(3,60))
     return self.reply(r.json(),r.status_code)
-   except Exception:return self.reply({'error':'本机量化回测服务未启动（127.0.0.1:8787）'},503)
+   except Exception:return self.reply({'error':'本机 V3.6 量化回测服务未启动（127.0.0.1:8787）'},503)
   if self.path in ('/quant','/quant_refresh'):
    try:
     ep='refresh' if self.path=='/quant_refresh' else 'dashboard'
     r=requests.get(f'http://127.0.0.1:8787/api/{ep}',timeout=(3,30))
     return self.reply(r.json(),r.status_code)
-   except Exception:return self.reply({'error':'本机量化监控服务未启动（127.0.0.1:8787）'},503)
+   except Exception:return self.reply({'error':'本机 V3.6 量化监控服务未启动（127.0.0.1:8787）'},503)
   if self.path=='/state':
    with connection() as c:r,b,m=read(c)
    return self.reply(dict(rev=r,book=b,positions=ledger.derived(b),msg=m,busy=busy.locked()))
@@ -200,6 +233,13 @@ class Handler(BaseHTTPRequestHandler):
   if self.headers.get('Host')!=url[7:] or self.headers.get('Origin')!=url or self.headers.get('Content-Type')!='application/json':return self.reply({},403)
   if self.path=='/sync':
    threading.Thread(target=sync,daemon=True).start();return self.reply({})
+  if self.path=='/send_brief':
+   try:
+    with connection() as c:_,b,_=read(c)
+    return self.reply(cockpit.send_morning_brief(b))
+   except Exception as e:
+    logging.exception('send_brief')
+    return self.reply({'ok':False,'error':f'晨报发送失败：{e}'},500)
   if self.path in ['/restorePreview','/ocr','/ai_parse','/ai_review']:
    try:
     size=int(self.headers['Content-Length']);assert 0<size<16000000

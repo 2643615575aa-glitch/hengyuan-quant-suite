@@ -47,12 +47,31 @@ class Signal:
     reason: str = ''
 
 
-def compute_indicators(bars, ma_window=200, atr_window=20):
-    """返回最新一根已完成日线的 (ma200, atr20)，并校验历史长度充足。"""
+def compute_indicators(bars, ma_window=200, atr_window=20, skip_flat_bars=True):
+    """返回最新一根已完成日线的 (ma200, atr20)，并校验历史长度充足。
+
+    当 skip_flat_bars=True 时，计算 ATR(20) 会自动跳过休市/周末平盘填充日（O=H=L=C=昨收，真实波幅 TR≈0），
+    保证美股/港股代币（如 SOXLB/POPMARTB/XIAOMIB）不会被周末零波幅拉低 25%~30% 的 ATR；
+    对 7×24 加密币无任何影响，且若有效日不足 atr_window 则自动回退原始口径兼容合成测试数据。
+    """
     if len(bars) < max(ma_window, atr_window + 1):
         raise ValueError(f'K线数量不足: {len(bars)}')
     closes = [b[4] for b in bars]
     ma200 = sum(closes[-ma_window:]) / ma_window
+    if skip_flat_bars:
+        active_trs = []
+        for i in range(len(bars) - 1, 0, -1):
+            _, o, h, l, c = bars[i]
+            prev_c = bars[i - 1][4]
+            tr = max(h - l, abs(h - prev_c), abs(l - prev_c))
+            # 跳过周末/节假日平盘填充日（O==H==L==C 且相对昨收几乎无变动）
+            if h == l and o == c and tr <= max(1e-12, abs(prev_c) * 1e-9):
+                continue
+            active_trs.append(tr)
+            if len(active_trs) >= atr_window:
+                break
+        if len(active_trs) >= atr_window:
+            return ma200, sum(active_trs) / atr_window
     trs = []
     for i in range(len(bars) - atr_window, len(bars)):
         _, o, h, l, c = bars[i]

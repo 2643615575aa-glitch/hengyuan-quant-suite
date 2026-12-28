@@ -13,16 +13,18 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import math
 from pathlib import Path
 import threading
 import time
 from urllib.parse import parse_qs, urlparse
 
-from backtest_lab import run_backtest_query
+from backtest_lab import check_holdings_signals, run_backtest_query
 from binance_client import BinanceSpotClient
 from config import BOT_DIR, Config
-from dedicated_proxy import dedicated_binance_proxy
+from dedicated_proxy import BACKUP_NODE_CONFIG, NODE_CONFIG, dedicated_binance_proxy
 from gate_client import GateSpotClient
+from intraday_guard import load_guard_status, save_guard_status
 from market_data import get_daily_bars_and_spot
 from strategy_v31 import compute_indicators
 from strategy_v36 import (
@@ -72,6 +74,154 @@ def _realized_pnl_by_symbol(trade_rows) -> dict[str, float]:
         except ValueError:
             pass
     return out
+
+
+LEVERAGED_3X_SYMS = {'SOXLBUSDT', 'KORUBUSDT', 'TQQQBUSDT', 'TMFBUSDT', 'SOXSBUSDT'}
+SHORT_LABELS = {
+    'BTCUSDT': 'BTC', 'ETHUSDT': 'ETH', 'BNBUSDT': 'BNB', 'SOLUSDT': 'SOL',
+    'ZECUSDT': 'ZEC', 'PAXGUSDT': '黄金', 'SOXLBUSDT': '3x半导体', 'KORUBUSDT': '3x韩国',
+    'POPMARTBUSDT': '泡泡玛特', 'XIAOMIBUSDT': '小米', 'EWYBUSDT': '韩国ETF',
+}
+
+
+def _compute_pool_health(snap: dict, raw_trades: list) -> dict:
+    """计算候选池 60 日相关性矩阵、3× 杠杆损耗预警与实盘滑点审计指标。"""
+    coins = snap.get('coins', [])
+    syms = [c['symbol'] for c in coins]
+    labels = [SHORT_LABELS.get(s, s.replace('USDT', '')) for s in syms]
+
+    # 1. 60 日收益率相关性矩阵（取最近 60 个共同日期）
+    ret_maps = {}
+    for c in coins:
+        ds = c.get('series_dates') or []
+        cs = c.get('series_closes') or []
+        rm = {}
+        for i in range(1, min(len(ds), len(cs))):
+            if cs[i - 1] > 0 and cs[i] > 0:
+                rm[ds[i]] = cs[i] / cs[i - 1] - 1.0
+        ret_maps[c['symbol']] = rm
+    common_d = sorted(set.intersection(*(set(ret_maps[s]) for s in syms)))[-60:] if syms else []
+
+    n = len(syms)
+    matrix = [[1.0 if i == j else 0.0 for j in range(n)] for i in range(n)]
+    high_corr_pairs = []
+    if len(common_d) >= 15:
+        vecs = [[ret_maps[s][d] for d in common_d] for s in syms]
+        for i in range(n):
+            mi = sum(vecs[i]) / len(common_d)
+            vi = sum((x - mi) ** 2 for x in vecs[i])
+            for j in range(i + 1, n):
+                mj = sum(vecs[j]) / len(common_d)
+                vj = sum((x - mj) ** 2 for x in vecs[j])
+                denom = math.sqrt(vi * vj)
+                rho = (sum((vecs[i][k] - mi) * (vecs[j][k] - mj) for k in range(len(common_d))) / denom) if denom > 1e-12 else 0.0
+                rho = round(max(-1.0, min(1.0, rho)), 2)
+                matrix[i][j] = matrix[j][i] = rho
+                if rho >= 0.65:
+                    high_corr_pairs.append({
+                        'a': syms[i], 'b': syms[j],
+                        'label_a': labels[i], 'label_b': labels[j],
+                        'corr': rho,
+                        'level': 'high' if rho >= 0.78 else 'warn',
+                    })
+    high_corr_pairs.sort(key=lambda x: x['corr'], reverse=True)
+
+    # 2. 3× 杠杆损耗与深度熊市瘫痪预警
+    decay_warnings = []
+    for c in coins:
+        s = c['symbol']
+        ma_gap = float(c.get('ma_gap') or 0.0)
+        need_pct = float(c.get('need_pct') or 0.0)
+        is_lev = s in LEVERAGED_3X_SYMS
+        if (is_lev and ma_gap <= -0.35) or ma_gap <= -0.50:
+            decay_warnings.append({
+                'symbol': s,
+                'label': SHORT_LABELS.get(s, s),
+                'is_leveraged': is_lev,
+                'ma_gap': round(ma_gap, 4),
+                'need_pct': round(need_pct, 4),
+                'vol_blocked': bool(c.get('vol_blocked')),
+                'note': (
+                    f'3× 杠杆长期深水损耗（距 MA200 仍差 {need_pct * 100:+.0f}%），季度复盘建议评估是否轮换或去杠杆对照'
+                    if is_lev else f'深度熊市低于 MA200 {ma_gap * 100:.0f}%，短期难以触发'
+                ),
+            })
+
+    # 3. 实盘执行滑点与点差审计
+    live_trades = [r for r in raw_trades if 'LIVE' in (r.get('side') or '').upper()]
+    spreads, slips = [], []
+    ioc_cnt, mkt_cnt = 0, 0
+    for r in live_trades:
+        et = (r.get('exec_type') or 'MARKET').upper()
+        if 'LIMIT' in et:
+            ioc_cnt += 1
+        else:
+            mkt_cnt += 1
+        try:
+            sp = float(r.get('spread_bps') or 0.0)
+            sl = float(r.get('slippage_bps') or 0.0)
+            if sp > 0 or sl != 0:
+                spreads.append(sp)
+                slips.append(sl)
+        except ValueError:
+            pass
+    slippage_audit = {
+        'live_trade_count': len(live_trades),
+        'total_trade_count': len(raw_trades),
+        'limit_ioc_count': ioc_cnt,
+        'market_count': mkt_cnt,
+        'avg_spread_bps': round(sum(spreads) / len(spreads), 1) if spreads else None,
+        'avg_slippage_bps': round(sum(slips) / len(slips), 1) if slips else None,
+        'max_slippage_bps': round(max(slips), 1) if slips else None,
+        'backtest_budget_bps': 15.0,
+        'spread_guard_threshold_bps': 40.0,
+    }
+
+    return {
+        'corr_window': len(common_d),
+        'symbols': syms,
+        'labels': labels,
+        'matrix': matrix,
+        'high_corr_pairs': high_corr_pairs,
+        'decay_warnings': decay_warnings,
+        'slippage_audit': slippage_audit,
+        'atr_mode': '有效交易日 ATR(20)（已剔除周末零波幅平盘填充）',
+    }
+
+
+def _intraday_guard_loop():
+    """后台盘中黑天鹅守卫线程：每 15 分钟检查一次，空仓零网络消耗。"""
+    from run_v36 import run_intraday_guard
+    while True:
+        try:
+            cfg = Config.from_env(reload_env=True)
+            st = (PortfolioState.from_dict(json.loads(STATE_PATH.read_text(encoding='utf-8')))
+                  if STATE_PATH.exists() else PortfolioState(cash=cfg.initial_capital_usdt))
+            held = [s for s in cfg.symbols if s in st.coins and st.coins[s].qty > 0]
+            if not held:
+                save_guard_status(monitored_positions=0, triggered=[])
+            else:
+                stages = []
+                if NODE_CONFIG.exists():
+                    stages.append(NODE_CONFIG)
+                if BACKUP_NODE_CONFIG.exists():
+                    stages.append(BACKUP_NODE_CONFIG)
+                stages.append(None)
+                for cfg_path in stages:
+                    ctx = dedicated_binance_proxy(cfg.https_proxy, config_path=cfg_path) if cfg_path else nullcontext(cfg.https_proxy)
+                    try:
+                        with ctx as proxy_url:
+                            run_intraday_guard(replace(cfg, https_proxy=proxy_url))
+                        break
+                    except Exception as exc:
+                        if cfg_path is stages[-1]:
+                            save_guard_status(monitored_positions=len(held), triggered=[], error=str(exc))
+        except Exception as exc:
+            try:
+                save_guard_status(monitored_positions=0, triggered=[], error=str(exc))
+            except Exception:
+                pass
+        time.sleep(900)
 
 
 def _fetch_live_snapshot(cfg: Config) -> dict:
@@ -392,6 +542,8 @@ def build_payload(force_refresh: bool = False) -> dict:
         log_tail=log_tail,
         health_alert=health_alert,
         health_info=health_info,
+        pool_health=_compute_pool_health(snap, raw_trades),
+        intraday_guard=load_guard_status(),
     )
 
 
@@ -430,6 +582,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._send_json(build_payload(force_refresh=True))
             except Exception as e:
                 self._send_json({'error': str(e)}, code=500)
+        elif parsed.path == '/api/v38_checkup':
+            qs = parse_qs(parsed.query)
+            raw = (qs.get('symbols') or [''])[0].strip()
+            force = (qs.get('refresh') or ['0'])[0] in ('1', 'true', 'yes')
+            items = [x.strip() for x in raw.split('|') if x.strip()] if '|' in raw else [x.strip() for x in raw.split(',') if x.strip()]
+            try:
+                self._send_json(check_holdings_signals(items, force_refresh=force))
+            except Exception as e:
+                self._send_json({'error': f'V3.8 主仓体检失败: {e}'}, code=500)
         elif parsed.path == '/api/backtest':
             qs = parse_qs(parsed.query)
             raw = (qs.get('symbols') or [''])[0].strip()
@@ -462,7 +623,8 @@ def main():
     args = parser.parse_args()
     srv = ThreadingHTTPServer((args.host, args.port), DashboardHandler)
     cfg = Config.from_env()
-    print(f'{cfg.strategy_version} 监控面板已启动: http://{args.host}:{args.port}', flush=True)
+    threading.Thread(target=_intraday_guard_loop, daemon=True).start()
+    print(f'{cfg.strategy_version} 监控面板已启动（含盘中黑天鹅守卫）: http://{args.host}:{args.port}', flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

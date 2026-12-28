@@ -82,6 +82,10 @@ ALIASES = {
     'QQQ': ('QQQ', '纳斯达克100 QQQ', '美股ETF'), '纳指': ('QQQ', '纳斯达克100 QQQ', '美股ETF'), '纳斯达克': ('QQQ', '纳斯达克100 QQQ', '美股ETF'),
     'SPY': ('SPY', '标普500 SPY', '美股ETF'), '标普': ('SPY', '标普500 SPY', '美股ETF'), '标普500': ('SPY', '标普500 SPY', '美股ETF'),
     'NVDA': ('NVDA', '英伟达', '美股'), '英伟达': ('NVDA', '英伟达', '美股'),
+    'NVDL': ('NVDL', '英伟达 2× 做多 ETF', '美股ETF'), '英伟达2×做多ETF': ('NVDL', '英伟达 2× 做多 ETF', '美股ETF'), '英伟达2X做多ETF': ('NVDL', '英伟达 2× 做多 ETF', '美股ETF'),
+    'BWET': ('BWET', 'Breakwave 油轮 ETF', '美股ETF'),
+    '天山铝业': ('002532.SZ', '天山铝业', 'A股'), '002532': ('002532.SZ', '天山铝业', 'A股'),
+    '纳斯达克100': ('QQQ', '纳斯达克100 QQQ', '美股ETF'),
     'MU': ('MU', '美光科技', '美股'), '美光': ('MU', '美光科技', '美股'), '美光科技': ('MU', '美光科技', '美股'),
     'ASML': ('ASML', '阿斯麦', '美股'), '阿斯麦': ('ASML', '阿斯麦', '美股'),
     'INTC': ('INTC', '英特尔', '美股'), '英特尔': ('INTC', '英特尔', '美股'),
@@ -1305,3 +1309,63 @@ def run_backtest_query(raw_query: str, force_refresh: bool = False) -> dict:
         combined=combined,
         singles=singles,
     )
+
+
+_CHECKUP_CACHE: dict[str, tuple[float, dict]] = {}
+_CHECKUP_TTL = 900  # 15 分钟内存缓存，确保首页与持仓页秒开
+
+
+def check_holdings_signals(queries: list[str], force_refresh: bool = False) -> dict:
+    """为主仓持仓列表批量生成 V3.8 实时趋势体检信号（纯只读、单标的 1.5 年窗口，速度快）。"""
+    cfg = Config.from_env(reload_env=True)
+    stag = cfg.strategy_version or 'V3.8'
+    cleaned = [q.strip() for q in queries if q and q.strip()]
+    if not cleaned:
+        return {'strategy_tag': stag, 'checked_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'), 'items': {}}
+
+    cache_key = f'{stag}|{_today_bjt()}|' + '|'.join(cleaned)
+    now_ts = time.time()
+    if not force_refresh and cache_key in _CHECKUP_CACHE:
+        ts, cached = _CHECKUP_CACHE[cache_key]
+        if now_ts - ts < _CHECKUP_TTL:
+            return cached
+
+    def _one(q: str):
+        try:
+            item = resolve_and_fetch(q, force_refresh=force_refresh)
+            asset = _prepare_asset(item)
+            end_iso = asset['dates'][-1]
+            start_dt = date.fromisoformat(end_iso) - timedelta(days=540)
+            start_iso = max(asset['first_ready'], start_dt.isoformat())
+            sim = simulate_window(
+                [asset], start_iso, end_iso,
+                need_curve=False, strategy_version=stag,
+                max_slots=cfg.max_slots, corr_cap=cfg.corr_cap, crypto_cap=0,
+                need_signal=True,
+            )
+            sigs = sim.get('current_signals') or []
+            if not sigs:
+                return q, {'ok': False, 'error': '无信号'}
+            sig = dict(sigs[0])
+            sig['ok'] = True
+            sig['query'] = q
+            sig['close'] = sig.get('latest_price')
+            sig['as_of'] = sig.get('as_of_date', '')
+            sig['ret_1y'] = sim.get('strat_return')
+            sig['bh_1y'] = sim.get('bh_return')
+            return q, sig
+        except Exception as e:
+            return q, {'ok': False, 'query': q, 'error': str(e)}
+
+    out_items = {}
+    with ThreadPoolExecutor(max_workers=min(6, len(cleaned))) as pool:
+        for q, res in pool.map(_one, cleaned):
+            out_items[q] = res
+
+    result = {
+        'strategy_tag': stag,
+        'checked_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+        'items': out_items,
+    }
+    _CHECKUP_CACHE[cache_key] = (now_ts, result)
+    return result

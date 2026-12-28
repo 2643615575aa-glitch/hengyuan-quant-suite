@@ -120,6 +120,87 @@ class TestV38Engine(unittest.TestCase):
         self.assertGreaterEqual(st.coins['BTCUSDT'].stop, 105.0)
         self.assertTrue(any(s == 'ETHUSDT' and r == 'slot_full_after_sell' for _, s, r in skips))
 
+    def test_weekend_flat_bars_do_not_deflate_atr(self):
+        """股票代币补齐的周末平盘日（O=H=L=C=昨收，TR=0）不应压低 ATR(20)。"""
+        from strategy_v31 import compute_indicators
+        bars = []
+        px = 100.0
+        for i in range(260):
+            day = f'2026-01-{i+1:03d}'
+            if i % 7 in (5, 6):
+                # 周末平盘填充
+                bars.append((day, px, px, px, px))
+            else:
+                # 正常交易日波幅恒定为 4.0
+                bars.append((day, px, px + 2.0, px - 2.0, px))
+        _, atr_clean = compute_indicators(bars, ma_window=200, atr_window=20, skip_flat_bars=True)
+        _, atr_raw = compute_indicators(bars, ma_window=200, atr_window=20, skip_flat_bars=False)
+        self.assertAlmostEqual(atr_clean, 4.0, places=6)
+        self.assertLess(atr_raw, 3.2)  # 原始口径被周末拉低约 25%~30%
+
+    def test_intraday_emergency_guard_triggers_only_on_black_swan(self):
+        """盘中黑天鹅守卫：普通回调不误杀，跌破 止损-1.5ATR 或 单日暴跌>=20%击穿止损 时触发。"""
+        from intraday_guard import evaluate_intraday_emergency
+        st = PortfolioState(
+            cash=100.0,
+            coins={
+                'SOXLBUSDT': CoinState(qty=10.0, stop=90.0, ref=110.0, entry_price=100.0),
+                'ZECUSDT': CoinState(qty=1.0, stop=800.0, ref=950.0, entry_price=850.0),
+                'BTCUSDT': CoinState(qty=0.0, stop=0.0, ref=50000.0),
+            },
+        )
+        # 场景1：SOXLB 跌破普通止损到 86（未破 90 - 1.5*4 = 84 且跌幅仅 -14%），ZEC 正常 -> 不触发盘中紧急卖
+        a1 = evaluate_intraday_emergency(
+            st,
+            spot_map={'SOXLBUSDT': 86.0, 'ZECUSDT': 820.0, 'BTCUSDT': 40000.0},
+            prev_close_map={'SOXLBUSDT': 100.0, 'ZECUSDT': 850.0, 'BTCUSDT': 50000.0},
+            atr_map={'SOXLBUSDT': 4.0, 'ZECUSDT': 50.0, 'BTCUSDT': 2000.0},
+        )
+        self.assertEqual(a1, [])
+        # 场景2：SOXLB 盘中闪崩至 82（低于 84），ZEC 暴跌 -22% 至 663（也低于 800）-> 双双触发
+        a2 = evaluate_intraday_emergency(
+            st,
+            spot_map={'SOXLBUSDT': 82.0, 'ZECUSDT': 663.0, 'BTCUSDT': 40000.0},
+            prev_close_map={'SOXLBUSDT': 100.0, 'ZECUSDT': 850.0, 'BTCUSDT': 50000.0},
+            atr_map={'SOXLBUSDT': 4.0, 'ZECUSDT': 50.0, 'BTCUSDT': 2000.0},
+        )
+        self.assertEqual({x['symbol'] for x in a2}, {'SOXLBUSDT', 'ZECUSDT'})
+
+    def test_protected_buy_switches_to_limit_ioc_on_wide_spread(self):
+        """盘口点差 >0.4% 时自动切换 IOC 限价单保护，紧密盘口直接市价成交。"""
+        from binance_client import BinanceSpotClient
+        cli = BinanceSpotClient()
+        cli._filters_cache['POPMARTBUSDT'] = {
+            'baseAsset': 'POPMARTB', 'quoteAsset': 'USDT',
+            'stepSize': 0.01, 'minQty': 0.01, 'tickSize': 0.01, 'minNotional': 10.0,
+        }
+        calls = []
+        cli.get_book_ticker = lambda sym: {'bid': 19.80, 'ask': 20.20, 'mid': 20.00, 'spread_pct': 0.02}
+        cli.limit_ioc_order = lambda sym, side, qty, px, cid, test_only=False: (
+            calls.append((side, qty, px)) or {'executedQty': '5.0', 'cummulativeQuoteQty': '100.5'}
+        )
+        resp, meta = cli.protected_buy_usdt('POPMARTBUSDT', 100.5, 'TEST_WIDE')
+        self.assertEqual(meta['exec_type'], 'LIMIT_IOC')
+        self.assertEqual(len(calls), 1)
+        self.assertAlmostEqual(float(resp['executedQty']), 5.0)
+        self.assertAlmostEqual(meta['spread_bps'], 200.0)
+        self.assertAlmostEqual(meta['slippage_bps'], 50.0)
+
+    def test_pool_health_correlation_and_decay(self):
+        """候选池体检应正确识别高相关配对与 3x 杠杆深水损耗。"""
+        from dashboard import _compute_pool_health
+        dates = [f'2026-01-{i+1:02d}' for i in range(30)]
+        c1 = [100.0 * (1.01 ** i if i % 2 == 0 else 0.995 ** i) for i in range(30)]
+        c2 = [50.0 * (1.01 ** i if i % 2 == 0 else 0.995 ** i) for i in range(30)]
+        snap = {'coins': [
+            {'symbol': 'SOXLBUSDT', 'series_dates': dates, 'series_closes': c1, 'ma_gap': -0.68, 'need_pct': 2.12, 'vol_blocked': True},
+            {'symbol': 'KORUBUSDT', 'series_dates': dates, 'series_closes': c2, 'ma_gap': -0.64, 'need_pct': 1.83, 'vol_blocked': True},
+        ]}
+        ph = _compute_pool_health(snap, [])
+        self.assertEqual(len(ph['high_corr_pairs']), 1)
+        self.assertGreaterEqual(ph['high_corr_pairs'][0]['corr'], 0.95)
+        self.assertEqual(len(ph['decay_warnings']), 2)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

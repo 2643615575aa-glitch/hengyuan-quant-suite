@@ -18,6 +18,7 @@ from binance_client import BinanceSpotClient
 from config import BOT_DIR, Config
 from dedicated_proxy import BACKUP_NODE_CONFIG, NODE_CONFIG, dedicated_binance_proxy
 from gate_client import GateSpotClient
+from intraday_guard import evaluate_intraday_emergency, save_guard_status
 from market_data import get_daily_bars_and_spot
 from notifier import push_notifications, save_report
 from strategy_v31 import compute_indicators
@@ -53,11 +54,27 @@ def atomic_write_json(path: Path, obj: dict):
 
 def append_csv(path: Path, row: dict):
     exists = path.exists()
+    fieldnames = list(row.keys())
+    if exists:
+        with path.open('r', newline='', encoding='utf-8-sig') as f:
+            r = csv.DictReader(f)
+            old_fields = list(r.fieldnames or [])
+            if old_fields and any(k not in old_fields for k in fieldnames):
+                old_rows = list(r)
+                merged = old_fields + [k for k in fieldnames if k not in old_fields]
+                with path.open('w', newline='', encoding='utf-8-sig') as wf:
+                    w = csv.DictWriter(wf, fieldnames=merged)
+                    w.writeheader()
+                    for rr in old_rows:
+                        w.writerow({k: rr.get(k, '') for k in merged})
+                fieldnames = merged
+            elif old_fields:
+                fieldnames = old_fields
     with path.open('a', newline='', encoding='utf-8-sig') as f:
-        w = csv.DictWriter(f, fieldnames=list(row.keys()))
+        w = csv.DictWriter(f, fieldnames=fieldnames)
         if not exists:
             w.writeheader()
-        w.writerow(row)
+        w.writerow({k: row.get(k, '') for k in fieldnames})
 
 
 def load_or_init_state(cfg: Config) -> PortfolioState:
@@ -97,8 +114,12 @@ def execute_live(client: BinanceSpotClient, st: PortfolioState, sells, buys, cfg
             cs.retry = True
             skips.append((day, s, 'exit_blocked'))
             continue
-        cid = f'V37_{s}_{day.replace("-", "")}_S'
-        resp = client.market_sell_qty(s, sell_qty, client_order_id=cid, test_only=False)
+        cid = f'V38_{s}_{day.replace("-", "")}_S'
+        if hasattr(client, 'protected_sell_qty'):
+            resp, emeta = client.protected_sell_qty(s, sell_qty, client_order_id=cid, test_only=False)
+        else:
+            resp = client.market_sell_qty(s, sell_qty, client_order_id=cid, test_only=False)
+            emeta = {'exec_type': 'MARKET', 'spread_bps': 0.0, 'slippage_bps': 0.0}
         exec_qty = float(resp.get('executedQty', 0.0))
         proceeds = float(resp.get('cummulativeQuoteQty', 0.0))
         if exec_qty <= 0:
@@ -111,7 +132,10 @@ def execute_live(client: BinanceSpotClient, st: PortfolioState, sells, buys, cfg
         pnl = proceeds - cost_closed
         st.cash += proceeds
         fills.append(dict(day=day, symbol=s, side='LIVE_SELL', qty=exec_qty, price=avg_px,
-                          usdt=proceeds, fee=proceeds * cfg.est_one_way_fee, pnl_usdt=pnl))
+                          usdt=proceeds, fee=proceeds * cfg.est_one_way_fee, pnl_usdt=pnl,
+                          exec_type=emeta.get('exec_type', 'MARKET'),
+                          spread_bps=emeta.get('spread_bps', 0.0),
+                          slippage_bps=emeta.get('slippage_bps', 0.0)))
         rem_qty = max(0.0, cs.qty - exec_qty)
         step = flt.get('stepSize', 0.0) or 0.0
         # 若发生部分成交且剩余仓位仍达到交易所最小成交额，保留余量并标记次日继续重试卖出
@@ -148,7 +172,11 @@ def execute_live(client: BinanceSpotClient, st: PortfolioState, sells, buys, cfg
                 continue
             add_step = int(meta.get('add_step', 1)) if is_add else 0
             cid = f'V38_{s}_{day.replace("-", "")}_A{add_step}' if is_add else f'V38_{s}_{day.replace("-", "")}_B'
-            resp = client.market_buy_usdt(s, spend, client_order_id=cid, test_only=False)
+            if hasattr(client, 'protected_buy_usdt'):
+                resp, emeta = client.protected_buy_usdt(s, spend, client_order_id=cid, test_only=False)
+            else:
+                resp = client.market_buy_usdt(s, spend, client_order_id=cid, test_only=False)
+                emeta = {'exec_type': 'MARKET', 'spread_bps': 0.0, 'slippage_bps': 0.0}
             exec_qty = float(resp.get('executedQty', 0.0))
             spent = float(resp.get('cummulativeQuoteQty', 0.0))
             if exec_qty <= 0 or spent <= 0:
@@ -180,7 +208,10 @@ def execute_live(client: BinanceSpotClient, st: PortfolioState, sells, buys, cfg
                     active_crypto += 1
                 side_lbl = 'LIVE_BUY'
             fills.append(dict(day=day, symbol=s, side=side_lbl, qty=exec_qty, price=avg_px,
-                              usdt=spent, fee=spent * cfg.est_one_way_fee, pnl_usdt=0.0))
+                              usdt=spent, fee=spent * cfg.est_one_way_fee, pnl_usdt=0.0,
+                              exec_type=emeta.get('exec_type', 'MARKET'),
+                              spread_bps=emeta.get('spread_bps', 0.0),
+                              slippage_bps=emeta.get('slippage_bps', 0.0)))
     return fills, skips
 
 
@@ -442,11 +473,71 @@ def _send_failure_alert(cfg: Config, err_msg: str, fails: int):
         print(f'[告警推送失败] {mail_err}')
 
 
+def run_intraday_guard(cfg: Config) -> dict:
+    """盘中黑天鹅极端熔断守卫：空仓零网络消耗；有持仓时检查是否击穿 止损-1.5×ATR 或暴跌≥20%破止损。"""
+    st = load_or_init_state(cfg)
+    held = [s for s in cfg.symbols if s in st.coins and st.coins[s].qty > 0]
+    if not held:
+        return save_guard_status(monitored_positions=0, triggered=[])
+
+    # 读取最近快照的 atr20 与前收盘价作为参考基准
+    snap_path = BOT_DIR / 'web_snapshot.json'
+    atr_map, prev_close_map = {}, {}
+    if snap_path.exists():
+        try:
+            snap = json.loads(snap_path.read_text(encoding='utf-8'))
+            for c in snap.get('coins', []):
+                atr_map[c['symbol']] = float(c.get('atr20') or 0.0)
+                prev_close_map[c['symbol']] = float(c.get('close') or 0.0)
+        except Exception:
+            pass
+
+    client = build_exchange_client(cfg)
+    spot_map = {}
+    for s in held:
+        spot_map[s] = client.get_price(s)
+        if atr_map.get(s, 0.0) <= 0:
+            bars, _, _ = get_daily_bars_and_spot(client, s, allow_fallback=not cfg.is_live_armed)
+            _, a20 = compute_indicators(bars, cfg.ma_window, cfg.atr_window)
+            atr_map[s] = a20
+            prev_close_map[s] = bars[-1][4]
+
+    alerts = evaluate_intraday_emergency(st, spot_map, prev_close_map, atr_map)
+    if not alerts:
+        return save_guard_status(monitored_positions=len(held), triggered=[])
+
+    today_str = datetime.now().strftime('%Y-%m-%d')
+    sells = [a['symbol'] for a in alerts]
+    mode_label = 'LIVE 黑天鹅护盘' if cfg.is_live_armed else 'PAPER 黑天鹅护盘'
+    if cfg.is_live_armed:
+        fills, _ = execute_live(client, st, sells, [], cfg, today_str)
+    else:
+        fills, _ = paper_execute_v38(st, sells, [], spot_map, cfg.est_one_way_fee, today_str)
+    for fl in fills:
+        fl['side'] = 'LIVE_EMERGENCY_SELL' if cfg.is_live_armed else 'PAPER_EMERGENCY_SELL'
+        append_csv(TRADES_CSV, {**fl, 'mode': mode_label})
+    save_state(st)
+
+    title = f'【黑天鹅紧急护盘】{cfg.strategy_version} 触发盘中紧急清仓 ({", ".join(sells)})'
+    body = '\n'.join([
+        f'# {title}',
+        f'- 触发时间：{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}',
+        *[f'- `{a["symbol"]}`：{a["reason"]}' for a in alerts],
+        f'- 已执行紧急卖出：{len(fills)} 笔',
+    ])
+    try:
+        push_notifications(cfg, title, body)
+    except Exception:
+        pass
+    return save_guard_status(monitored_positions=len(held), triggered=alerts)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--status', action='store_true', help='只读查看状态，不写入账本或下单')
     parser.add_argument('--test-binance', '--test-exchange', dest='test_exchange', action='store_true', help='测试交易所 API 连通性与下单前校验（不发真单）')
     parser.add_argument('--test-notify', action='store_true', help='发送一条测试通知')
+    parser.add_argument('--intraday-guard', action='store_true', help='执行一次盘中黑天鹅极端护盘巡检')
     args = parser.parse_args()
     cfg = Config.from_env()
     if args.test_notify:
@@ -474,11 +565,14 @@ def main():
             try:
                 with ctx as proxy_url:
                     run_cfg = replace(cfg, https_proxy=proxy_url)
-                    if args.test_exchange:
+                    if args.intraday_guard:
+                        res = run_intraday_guard(run_cfg)
+                        print(json.dumps(res, ensure_ascii=False, indent=2))
+                    elif args.test_exchange:
                         test_binance_connection(run_cfg)
                     else:
                         run_once(run_cfg, status_only=args.status)
-                    if not args.status and not args.test_exchange:
+                    if not args.status and not args.test_exchange and not args.intraday_guard:
                         st = load_or_init_state(cfg)
                         _record_health(True, report_day=st.last_processed_day, proxy_used=f'{stage_name} ({proxy_url})')
                     break
@@ -491,7 +585,7 @@ def main():
                     continue
                 raise
     except Exception as exc:
-        if not args.status and not args.test_exchange:
+        if not args.status and not args.test_exchange and not args.intraday_guard:
             h = _record_health(False, error=str(exc))
             _send_failure_alert(cfg, str(exc), h['consecutive_failures'])
         raise

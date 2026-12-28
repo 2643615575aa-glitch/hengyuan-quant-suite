@@ -9,6 +9,9 @@ import requests,qrcode,qrcode.image.svg
 local=Flask('setup',static_folder=None)
 gate=Flask('gateway',static_folder=None)
 config=data/'mobile.bin'
+sess_file=data/'sessions.bin'
+SESSION_TTL_LONG=2592000   # 信任此设备：30 天免重登
+SESSION_TTL_SHORT=43200    # 临时登录：12 小时
 import atexit
 admin='http://127.0.0.1:18766'
 origin='http://127.0.0.1:18763'
@@ -25,6 +28,23 @@ def crypt(raw,decrypt=False):
  if not fn(ctypes.byref(a),None,None,None,None,1,ctypes.byref(b)):raise ctypes.WinError()
  try:return ctypes.string_at(b.ptr,b.length)
  finally:ctypes.windll.kernel32.LocalFree(ctypes.c_void_p(b.ptr))
+def _save_sessions():
+ try:
+  now_t=time.time()
+  alive={k:v for k,v in sessions.items() if v>now_t}
+  payload=json.dumps({'sessions':alive,'devices':{k:devices.get(k,['','']) for k in alive}}).encode()
+  tmp=sess_file.with_suffix('.tmp');tmp.write_bytes(crypt(payload));tmp.replace(sess_file)
+ except Exception:pass
+def _load_sessions():
+ if not sess_file.exists():return
+ try:
+  raw=json.loads(crypt(sess_file.read_bytes(),True))
+  now_t=time.time()
+  for k,exp in raw.get('sessions',{}).items():
+   if exp>now_t:
+    sessions[k]=exp
+    devices[k]=raw.get('devices',{}).get(k,['',''])
+ except Exception:pass
 def stop_child():
  child=state.get('child')
  if child and child.poll() is None:child.terminate()
@@ -69,7 +89,7 @@ def setup():
   elif action=='stop' or action=='save':
    new=dict(auth,enabled=False) if action=='stop' else dict(enabled=True,password=generate_password_hash(pw))
    tmp=config.with_suffix('.tmp');tmp.write_bytes(crypt(json.dumps(new).encode()));tmp.replace(config)
-   auth.update(new);sessions.clear();state.update(url='',status='配置已保存' if new['enabled'] else '已暂停')
+   auth.update(new);sessions.clear();devices.clear();_save_sessions();state.update(url='',status='配置已保存' if new['enabled'] else '已暂停')
 
    return redirect('/')
  u=state['url'];qr=''
@@ -96,13 +116,19 @@ def login():
    if len(attempts)>=10:return '尝试次数过多，5 分钟后重试',429
    attempts.append(t)
    if check_password_hash(auth['password'],request.form.get('pw','')):
-    attempts.clear();sid=secrets.token_urlsafe(36);sessions[sid]=t+43200;devices[sid]=[time.strftime('%m-%d %H:%M'),request.user_agent.string[:140]]
-    res=redirect('/');res.set_cookie('__Host-portfolio',sid,max_age=43200,secure=True,httponly=True,samesite='Lax');return res
+    attempts.clear();sid=secrets.token_urlsafe(36)
+    vals=request.form.getlist('remember')
+    remember=(not vals) or ('1' in vals)
+    ttl=SESSION_TTL_LONG if remember else SESSION_TTL_SHORT
+    sessions[sid]=t+ttl;devices[sid]=[time.strftime('%m-%d %H:%M')+(' · 30天' if remember else ' · 12时'),request.user_agent.string[:140]]
+    _save_sessions()
+    res=redirect('/');res.set_cookie('__Host-portfolio',sid,max_age=ttl,secure=True,httponly=True,samesite='Lax');return res
    msg='登录密码不正确'
- return render_template_string(style+'<h2>登录投资工作台</h2><p>输入电脑上设置的手机访问密码</p><form method=post><input name=pw type=password autocomplete=current-password required placeholder="访问密码"><button>登录</button>{{msg}}</form></main>',msg=msg)
+ return render_template_string(style+'<h2>登录投资工作台</h2><p>输入电脑上设置的手机访问密码</p><form method=post><input name=pw type=password autocomplete=current-password required placeholder="访问密码"><label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#475569;margin:2px 0 14px;cursor:pointer"><input type=hidden name=remember value=0><input type=checkbox name=remember value=1 checked style="width:auto;margin:0;accent-color:#059669"> 信任此设备（30 天免重新输入密码，可随时远程踢出）</label><button>登录</button>{{msg}}</form></main>',msg=msg)
 @gate.route('/logout',methods=['POST'])
 def logout():
- sessions.pop(request.cookies.get('__Host-portfolio',''),None);return redirect('/login')
+ sid=request.cookies.get('__Host-portfolio','')
+ sessions.pop(sid,None);devices.pop(sid,None);_save_sessions();return redirect('/login')
 @gate.route('/',defaults={'path':''},methods=['GET','POST'])
 @gate.route('/<path:path>',methods=['GET','POST'])
 def proxy(path):
@@ -112,9 +138,10 @@ def proxy(path):
   if request.method=='POST' and request.is_json:
    for k in list(sessions):
     if k!=cur:sessions.pop(k,None);devices.pop(k,None)
+   _save_sessions()
   return {'list':[[k==cur,*devices.get(k,['',''])] for k,v in list(sessions.items()) if v>time.time()]}
 
- if path not in (['save','sync','ocr','restorePreview','ai_parse','ai_review'] if request.method=='POST' else ['','extras','manifest.webmanifest','icon.png','sw.js','state','excel','quarterly','news','factors','quant','quant_refresh','quant_backtest']):abort(404)
+ if path not in (['save','sync','ocr','restorePreview','ai_parse','ai_review','send_brief'] if request.method=='POST' else ['','extras','manifest.webmanifest','icon.png','sw.js','state','excel','quarterly','news','factors','quant','quant_refresh','quant_backtest','cockpit','morning_brief']):abort(404)
  if request.method=='POST' and not request.is_json:abort(415)
  qs=('?'+request.query_string.decode('utf-8')) if request.query_string else ''
  try:r=requests.request(request.method,origin+'/'+path+qs,data=request.get_data(),headers={'Content-Type':'application/json','Origin':origin},timeout=60,allow_redirects=False)
@@ -124,6 +151,7 @@ def proxy(path):
  return res
 def start():
  if config.exists():auth.update(json.loads(crypt(config.read_bytes(),True)))
+ _load_sessions()
  servers=[create_server(a,host='127.0.0.1',port=p,threads=4,max_request_body_size=32000000) for a,p in [(gate,18765),(local,18766)]]
  for srv in servers:threading.Thread(target=srv.run,daemon=True).start()
  threading.Thread(target=worker,daemon=True).start()

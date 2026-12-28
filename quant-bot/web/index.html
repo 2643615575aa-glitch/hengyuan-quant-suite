@@ -520,6 +520,27 @@
   </section>
 
   <!-- Bottom Archive -->
+  <section class="glass-card panel" id="poolHealthSec">
+    <div class="panel-head">
+      <div>
+        <div class="panel-title">候选池体检 · 工程风控与实盘审计</div>
+        <div class="sec-sub" id="phMeta">60日相关性矩阵 · 3×杠杆损耗监测 · 有效交易日 ATR · 盘口点差保护 · 盘中黑天鹅守卫</div>
+      </div>
+      <span class="status-pill" id="guardPill" style="box-shadow:none"><span class="dot"></span><span id="guardTxt">盘中黑天鹅守卫待命</span></span>
+    </div>
+    <div class="bt-kpis" id="phAuditKpis"></div>
+    <div style="display:grid;grid-template-columns:1.25fr 1fr;gap:14px" id="phGrid">
+      <div style="background:rgba(248,250,252,0.88);border:1px solid var(--line);border-radius:16px;padding:14px;overflow-x:auto">
+        <div style="font-size:12.5px;font-weight:700;color:var(--ink-2);margin-bottom:8px" id="phCorrTitle">60 日收益率相关性矩阵</div>
+        <div id="phCorrWrap"></div>
+      </div>
+      <div style="background:rgba(248,250,252,0.88);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px">
+        <div style="font-size:12.5px;font-weight:700;color:var(--ink-2)">季度体检提示（高相关 / 3× 杠杆损耗 / 滑点）</div>
+        <div id="phAlerts" style="display:flex;flex-direction:column;gap:8px;font-size:12.5px"></div>
+      </div>
+    </div>
+  </section>
+
   <section>
     <div class="glass-card panel">
       <div class="panel-head">
@@ -829,9 +850,60 @@ function render(d) {
   </table>`;
 
   renderSelectableCurves(d);
+  renderPoolHealth(d.pool_health, d.intraday_guard);
   renderReports(d.reports || [], d.report_contents || {});
   renderTrades(d.trades || []);
   document.getElementById('logBox').textContent = d.log_tail || '暂无定时巡检日志';
+}
+
+function renderPoolHealth(ph, ig) {
+  const sec = document.getElementById('poolHealthSec');
+  if (!sec || !ph) return;
+  const gTxt = document.getElementById('guardTxt');
+  const gPill = document.getElementById('guardPill');
+  if (ig && gTxt) {
+    const trig = (ig.triggered || []).length;
+    gPill.className = 'status-pill' + (trig > 0 ? ' err' : (ig.monitored_positions > 0 ? '' : ' paper'));
+    gTxt.textContent = trig > 0
+      ? `黑天鹅护盘触发 ${trig} 项 (${ig.last_check || ''})`
+      : (ig.monitored_positions > 0
+        ? `盘中护盘监控中 · ${ig.monitored_positions} 仓 (${ig.last_check ? ig.last_check.slice(11, 16) : '就绪'})`
+        : `盘中黑天鹅守卫待命 · 空仓零消耗`);
+  }
+  const sa = ph.slippage_audit || {};
+  const avgSlip = sa.avg_slippage_bps != null ? `${sa.avg_slippage_bps >= 0 ? '+' : ''}${sa.avg_slippage_bps} bps` : '暂无实盘成交';
+  const avgSp = sa.avg_spread_bps != null ? `${sa.avg_spread_bps} bps` : '阈值 40 bps';
+  document.getElementById('phAuditKpis').innerHTML = [
+    ['ATR 口径校准', '有效交易日', '已剔除周末零波幅平盘填充'],
+    ['盘口点差保护', `>${(sa.spread_guard_threshold_bps || 40) / 100}% 转 IOC`, `IOC ${sa.limit_ioc_count || 0} 笔 / 市价 ${sa.market_count || 0} 笔`],
+    ['实盘平均滑点', avgSlip, `回测预算 ${sa.backtest_budget_bps || 15} bps · 点差 ${avgSp}`],
+    ['盘中黑天鹅防线', '止损 -1.5×ATR', '或日内闪崩 ≥20% 且破止损'],
+  ].map(([k, v, s]) => `<div class="bt-kpi"><div class="k">${k}</div><div class="v num" style="font-size:16px">${v}</div><div class="s">${s}</div></div>`).join('');
+
+  const labels = ph.labels || [], mat = ph.matrix || [];
+  document.getElementById('phCorrTitle').textContent = `近 ${ph.corr_window || 60} 日收益率相关性矩阵（ρ ≥ 0.65 标黄，≥ 0.78 标红）`;
+  if (labels.length && mat.length) {
+    const cellBg = (v, same) => {
+      if (same) return 'background:rgba(15,23,42,.06);color:#64748b';
+      if (v >= 0.78) return 'background:rgba(225,29,72,.16);color:#be123c;font-weight:700';
+      if (v >= 0.65) return 'background:rgba(245,158,11,.16);color:#b45309;font-weight:700';
+      if (v <= 0.15) return 'background:rgba(16,185,129,.12);color:#047857';
+      return 'color:#475569';
+    };
+    document.getElementById('phCorrWrap').innerHTML = `<table style="font-size:11.5px"><thead><tr><th></th>${labels.map(l => `<th class="r" style="padding:6px 8px">${l}</th>`).join('')}</tr></thead><tbody>${labels.map((l, i) => `<tr><td style="padding:6px 8px;font-weight:700">${l}</td>${mat[i].map((v, j) => `<td class="r num" style="padding:6px 8px;border-radius:6px;${cellBg(v, i === j)}">${i === j ? '1.00' : v.toFixed(2)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  }
+
+  const alerts = [];
+  (ph.high_corr_pairs || []).forEach(p => {
+    alerts.push(`<div style="padding:9px 11px;border-radius:11px;background:${p.level === 'high' ? 'var(--red-bg)' : 'var(--amber-bg)'};color:${p.level === 'high' ? 'var(--red)' : 'var(--amber)'}"><b>高相关暴露：</b>${p.label_a} ↔ ${p.label_b} 相关性 <b>ρ = ${p.corr.toFixed(2)}</b>（协方差控仓会自动压低同向叠加仓位）</div>`);
+  });
+  (ph.decay_warnings || []).forEach(w => {
+    alerts.push(`<div style="padding:9px 11px;border-radius:11px;background:var(--amber-bg);color:var(--amber)"><b>${w.label}：</b>${w.note}</div>`);
+  });
+  if (!alerts.length) {
+    alerts.push(`<div style="padding:9px 11px;border-radius:11px;background:var(--green-bg);color:var(--green)">当前候选池分散度与波动结构正常，无严重相关性扎堆或深度损耗警告。</div>`);
+  }
+  document.getElementById('phAlerts').innerHTML = alerts.join('');
 }
 
 function setCurveRange(days) {
