@@ -279,6 +279,7 @@ def _fetch_live_snapshot(cfg: Config) -> dict:
         st, mkt, ranks, cov, syms, cfg.est_one_way_fee,
         max_slots=cfg.max_slots, corr_cap=cfg.corr_cap, crypto_cap=cfg.crypto_cap,
         enable_pyramid=pyr_on, enable_tiered_stop=tier_on,
+        max_single_pos=cfg.max_single_pos_ratio,
     )
 
     today_bjt = _today_bjt()
@@ -503,7 +504,8 @@ def build_payload(force_refresh: bool = False) -> dict:
     slot_cap = min(len(cfg.symbols), cfg.max_slots)
     ccap_txt = f' · 加密≤{cfg.crypto_cap}席' if cfg.crypto_cap > 0 else ''
     use_v38 = cfg.strategy_version.upper().startswith('V3.8')
-    v38_txt = ' · 盈利扩仓+阶梯止损' if (use_v38 and cfg.enable_pyramid and cfg.enable_tiered_stop) else ''
+    cap_txt = f' · 单标≤{int(round(cfg.max_single_pos_ratio * 100))}%' if cfg.max_single_pos_ratio > 0 else ''
+    v38_txt = f' · 盈利扩仓+6R/8R止损{cap_txt}' if (use_v38 and cfg.enable_pyramid and cfg.enable_tiered_stop) else ''
     corr_txt = f'ρ<{cfg.corr_cap:.2f} · 多周期协方差' if cfg.corr_cap > 0 else '多周期协方差柔性控仓'
     return dict(
         version=f'{cfg.strategy_version} 动态跨资产池（{len(cfg.symbols)}选{slot_cap}{ccap_txt}{v38_txt} · {corr_txt}）',
@@ -513,6 +515,7 @@ def build_payload(force_refresh: bool = False) -> dict:
         max_slots=slot_cap,
         crypto_cap=cfg.crypto_cap,
         corr_cap=cfg.corr_cap,
+        max_single_pos_ratio=cfg.max_single_pos_ratio,
         enable_pyramid=use_v38 and cfg.enable_pyramid,
         enable_tiered_stop=use_v38 and cfg.enable_tiered_stop,
         mode='LIVE 实盘' if cfg.is_live_armed else 'PAPER 模拟盘',

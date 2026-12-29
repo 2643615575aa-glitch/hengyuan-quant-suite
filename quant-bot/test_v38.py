@@ -13,13 +13,13 @@ from strategy_v38 import decide_v38, paper_execute_v38, tiered_trail_k
 
 class TestV38Engine(unittest.TestCase):
     def test_tiered_trail_k_thresholds(self):
-        # 初始止损距 10（入场价 100，止损 90）：0~3R -> 4.0, 3~5R -> 3.5, >=5R -> 3.0
+        # V3.8.1 初始止损距 10（入场价 100，止损 90）：0~6R -> 4.0, 6~8R -> 3.5, >=8R -> 3.0
         self.assertEqual(tiered_trail_k(105.0, 100.0, 10.0), 4.0)
-        self.assertEqual(tiered_trail_k(129.9, 100.0, 10.0), 4.0)
-        self.assertEqual(tiered_trail_k(130.0, 100.0, 10.0), 3.5)
-        self.assertEqual(tiered_trail_k(149.9, 100.0, 10.0), 3.5)
-        self.assertEqual(tiered_trail_k(150.0, 100.0, 10.0), 3.0)
-        self.assertEqual(tiered_trail_k(150.0, 100.0, 10.0, enabled=False), 4.0)
+        self.assertEqual(tiered_trail_k(159.9, 100.0, 10.0), 4.0)
+        self.assertEqual(tiered_trail_k(160.0, 100.0, 10.0), 3.5)
+        self.assertEqual(tiered_trail_k(179.9, 100.0, 10.0), 3.5)
+        self.assertEqual(tiered_trail_k(180.0, 100.0, 10.0), 3.0)
+        self.assertEqual(tiered_trail_k(180.0, 100.0, 10.0, enabled=False), 4.0)
 
     def test_pyramid_adds_at_2atr_and_4atr_never_when_losing(self):
         syms = ['POPMARTBUSDT', 'BTCUSDT']
@@ -43,9 +43,9 @@ class TestV38Engine(unittest.TestCase):
         self.assertEqual(sells, [])
         self.assertEqual(buys, [])
 
-        # 2) 上涨 +2ATR (110) 触发第 1 次扩仓 (+40% -> 80U)
+        # 2) 上涨 +2ATR (110) 触发第 1 次扩仓 (+40% -> 80U，不设单标上限时足额 80U)
         mkt_2atr = {'POPMARTBUSDT': (110.0, 90.0, 5.0), 'BTCUSDT': (80.0, 100.0, 5.0)}
-        st1, sells1, buys1, views1, _ = decide_v38(st, mkt_2atr, ranks, cov, syms, fee=0.0015, max_slots=4, crypto_cap=1)
+        st1, sells1, buys1, views1, _ = decide_v38(st, mkt_2atr, ranks, cov, syms, fee=0.0015, max_slots=4, crypto_cap=1, max_single_pos=0.0)
         self.assertEqual(sells1, [])
         self.assertEqual(len(buys1), 1)
         self.assertEqual(buys1[0][0], 'POPMARTBUSDT')
@@ -55,7 +55,7 @@ class TestV38Engine(unittest.TestCase):
         self.assertEqual(views1['POPMARTBUSDT'].action, 'ADD')
 
         # 撮合第 1 次扩仓后 adds_done=1，原始 entry_price/entry_atr 保持不变，止损不降
-        fills1, _ = paper_execute_v38(st1, sells1, buys1, {'POPMARTBUSDT': 110.0, 'BTCUSDT': 80.0}, 0.0015, '2026-01-10')
+        fills1, _ = paper_execute_v38(st1, sells1, buys1, {'POPMARTBUSDT': 110.0, 'BTCUSDT': 80.0}, 0.0015, '2026-01-10', max_single_pos=0.0)
         self.assertEqual(fills1[0]['side'], 'PAPER_ADD')
         self.assertEqual(st1.coins['POPMARTBUSDT'].adds_done, 1)
         self.assertEqual(st1.coins['POPMARTBUSDT'].entry_price, 100.0)
@@ -63,19 +63,79 @@ class TestV38Engine(unittest.TestCase):
 
         # 3) 上涨 +4ATR (120) 触发第 2 次扩仓 (+25% -> 50U)
         mkt_4atr = {'POPMARTBUSDT': (120.0, 90.0, 5.0), 'BTCUSDT': (80.0, 100.0, 5.0)}
-        st2, sells2, buys2, _, _ = decide_v38(st1, mkt_4atr, ranks, cov, syms, fee=0.0015, max_slots=4, crypto_cap=1)
+        st2, sells2, buys2, _, _ = decide_v38(st1, mkt_4atr, ranks, cov, syms, fee=0.0015, max_slots=4, crypto_cap=1, max_single_pos=0.0)
         self.assertEqual(len(buys2), 1)
         self.assertAlmostEqual(buys2[0][1], 50.0, places=3)
         self.assertEqual(buys2[0][4]['add_step'], 2)
-        paper_execute_v38(st2, sells2, buys2, {'POPMARTBUSDT': 120.0, 'BTCUSDT': 80.0}, 0.0015, '2026-01-20')
+        paper_execute_v38(st2, sells2, buys2, {'POPMARTBUSDT': 120.0, 'BTCUSDT': 80.0}, 0.0015, '2026-01-20', max_single_pos=0.0)
         self.assertEqual(st2.coins['POPMARTBUSDT'].adds_done, 2)
 
-        # 4) 已加满 2 次后继续上涨到 +6ATR (130) 不再加仓，且 5R 以上触发 3×ATR 阶梯止损
-        mkt_6atr = {'POPMARTBUSDT': (180.0, 90.0, 5.0), 'BTCUSDT': (80.0, 100.0, 5.0)}
-        st3, _, buys3, _, _ = decide_v38(st2, mkt_6atr, ranks, cov, syms, fee=0.0015, max_slots=4, crypto_cap=1)
+        # 4) 已加满 2 次后继续上涨到 230 (+8.67R >= 8R) 触发 3×ATR 阶梯止损且不再加仓
+        mkt_8r = {'POPMARTBUSDT': (230.0, 90.0, 5.0), 'BTCUSDT': (80.0, 100.0, 5.0)}
+        st3, _, buys3, _, _ = decide_v38(st2, mkt_8r, ranks, cov, syms, fee=0.0015, max_slots=4, crypto_cap=1, max_single_pos=0.0)
         self.assertEqual(buys3, [])
-        # (180-100)/15 = 5.33R >= 5R -> 3×ATR 止损 = 180 - 3*5 = 165
-        self.assertAlmostEqual(st3.coins['POPMARTBUSDT'].stop, 165.0, places=4)
+        # (230-100)/15 = 8.67R >= 8R -> 3×ATR 止损 = 230 - 3*5 = 215
+        self.assertAlmostEqual(st3.coins['POPMARTBUSDT'].stop, 215.0, places=4)
+
+    def test_single_position_40pct_cap_clips_pyramid_add(self):
+        """V3.8.1 单标的累计持仓 40% 上限：已有市值 35% 时扩仓只补足剩余 5%；已超 40% 时禁止继续扩仓。"""
+        syms = ['SOXLBUSDT', 'BTCUSDT']
+        cov = [[0.04, 0.0], [0.0, 0.04]]
+        ranks = {'SOXLBUSDT': 0.8, 'BTCUSDT': 0.5}
+        # 总资产 = 650 现金 + 3.5 * 100 持仓 = 1000（占比 35%），触发 +2ATR (110 -> 市值 385，总净值 1035，40%上限=414，剩余空间 29）
+        st = PortfolioState(
+            cash=650.0,
+            coins={
+                'SOXLBUSDT': CoinState(
+                    qty=3.5, stop=85.0, ref=100.0, entry_day='2026-01-01',
+                    entry_price=100.0, entry_cost=350.0, entry_atr=5.0,
+                    init_stop_dist=15.0, target_budget=350.0, adds_done=0,
+                ),
+                'BTCUSDT': CoinState(ref=100.0),
+            },
+        )
+        mkt = {'SOXLBUSDT': (110.0, 90.0, 5.0), 'BTCUSDT': (80.0, 100.0, 5.0)}
+        _, _, buys, _, _ = decide_v38(st, mkt, ranks, cov, syms, fee=0.0015, max_slots=4, crypto_cap=1, max_single_pos=0.40)
+        self.assertEqual(len(buys), 1)
+        # 原扩仓请求 350*0.4=140，但 40% 上限剩余空间仅 1035*0.40 - 385 = 29.0
+        self.assertAlmostEqual(buys[0][1], 29.0, places=2)
+
+        # 若持仓市值已占 45% (4.5*110=495, total=1045, 40%=418)，不再生成扩仓单
+        st.coins['SOXLBUSDT'].qty = 4.5
+        st.cash = 550.0
+        _, _, buys_full, _, _ = decide_v38(st, mkt, ranks, cov, syms, fee=0.0015, max_slots=4, crypto_cap=1, max_single_pos=0.40)
+        self.assertEqual(buys_full, [])
+
+    def test_execute_live_enforces_40pct_single_pos_cap(self):
+        """实盘 execute_live 也必须双重拦截超过 40% 单标累计上限的扩仓金额。"""
+        class DummyClient:
+            def __init__(self):
+                self.orders = []
+            def get_free_balances(self):
+                return {'USDT': 600.0}
+            def get_symbol_filters(self, sym):
+                return {'baseAsset': 'SOXLB', 'quoteAsset': 'USDT', 'stepSize': 0.01, 'minQty': 0.01, 'minNotional': 10.0}
+            def get_price(self, sym):
+                return 100.0
+            def market_buy_usdt(self, sym, usdt_amount, client_order_id, test_only=False):
+                self.orders.append((sym, usdt_amount))
+                return {'executedQty': str(usdt_amount / 100.0), 'cummulativeQuoteQty': str(usdt_amount)}
+
+        cfg = Config(symbols=('SOXLBUSDT',), max_slots=4, crypto_cap=1, max_single_order_usdt=160.0, max_single_pos_ratio=0.40)
+        # 现金 600 + 持仓 4.0*100 = 1000（已满 40%），应直接被 single_pos_cap 拦截
+        st = PortfolioState(
+            cash=600.0,
+            coins={'SOXLBUSDT': CoinState(qty=4.0, stop=80.0, ref=100.0, entry_price=90.0, entry_cost=360.0)},
+        )
+        cli = DummyClient()
+        fills, skips = execute_live(
+            cli, st, [],
+            [('SOXLBUSDT', 100.0, 0.15, 1.0, {'is_add': True, 'add_step': 1, 'atr': 5.0, 'target_budget': 250.0})],
+            cfg, '2026-12-29',
+        )
+        self.assertEqual(fills, [])
+        self.assertEqual(cli.orders, [])
+        self.assertTrue(any(r == 'single_pos_cap' for _, _, r in skips))
 
     def test_execute_live_allows_pyramid_add_when_slots_and_crypto_cap_full(self):
         """已持仓 BTCUSDT 触发盈利扩仓 LIVE_ADD 时，即便总槽位与加密1席均已满也应放行，并严守止损只升不降。"""

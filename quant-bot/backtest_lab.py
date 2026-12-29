@@ -33,7 +33,7 @@ from strategy_v36 import (
     space,
 )
 from strategy_v37 import DEFAULT_CORR_CAP, DEFAULT_CRYPTO_CAP, DEFAULT_MAX_SLOTS, MULTI_COV_WINDOWS, _pair_corr
-from strategy_v38 import PYRAMID_STEPS, tiered_trail_k
+from strategy_v38 import DEFAULT_MAX_SINGLE_POS, PYRAMID_STEPS, tiered_trail_k
 
 CACHE_DIR = BOT_DIR / 'backtest_cache'
 CACHE_TTL_SEC = 6 * 3600  # 日内最多缓存 6 小时，且跨自然日（北京时间）自动强制更新
@@ -680,20 +680,22 @@ def simulate_window(
     end_iso: str,
     need_curve: bool = False,
     *,
-    strategy_version: str = 'V3.8',
+    strategy_version: str = 'V3.8.1',
     max_slots: int = DEFAULT_MAX_SLOTS,
     corr_cap: float = DEFAULT_CORR_CAP,
     crypto_cap: int = 0,
+    max_single_pos: float = DEFAULT_MAX_SINGLE_POS,
     need_signal: bool = False,
 ) -> dict:
-    """在 [start_iso, end_iso] 区间内运行当前生效版本策略（默认 V3.8 方案二）与等权一直持有（无隐形再平衡）。"""
+    """在 [start_iso, end_iso] 区间内运行当前生效版本策略（默认 V3.8.1）与等权一直持有（无隐形再平衡）。"""
     syms = [a['symbol'] for a in assets]
     sym_idx = {s: i for i, s in enumerate(syms)}
     amap = {a['symbol']: a for a in assets}
     n = len(assets)
-    sv = (strategy_version or 'V3.8').strip().upper()
+    sv = (strategy_version or 'V3.8.1').strip().upper()
     use_v37 = sv != 'V3.6'
     use_v38 = sv.startswith('V3.8')
+    eff_single_pos = max_single_pos if (use_v38 and n > 1 and max_single_pos and max_single_pos > 0) else 0.0
     slot_div = min(n, max_slots) if (use_v37 and max_slots and max_slots > 0) else n
     crypto_set = {a['symbol'] for a in assets if a.get('market') == '加密'}
     eff_crypto_cap = crypto_cap if (use_v37 and crypto_cap and crypto_cap > 0 and len(crypto_set) < n) else 0
@@ -773,9 +775,15 @@ def simulate_window(
             a = amap[s]
             if d in a['date_set']:
                 budget, init_w, is_add, add_step, atr_v, base_b = pending_buys.pop(s)
+                px = a['opens'][d]
                 spend = min(budget, cash)
+                if eff_single_pos > 0:
+                    eq_open = cash + sum(
+                        qty[k] * (amap[k]['opens'].get(d) or _latest_close_on_or_before(amap[k], d) or 0.0)
+                        for k in syms if qty[k] > 0
+                    )
+                    spend = min(spend, max(0.0, eq_open * eff_single_pos - qty[s] * px))
                 if spend > 1e-6:
-                    px = a['opens'][d]
                     if is_add and qty[s] > 0:
                         qty[s] += (spend * (1.0 - ONE_WAY_FEE)) / px
                         cash -= spend
@@ -881,8 +889,12 @@ def simulate_window(
                         req_atr, ratio = PYRAMID_STEPS[adds_done[s]]
                         if gain_atr >= req_atr:
                             base_b = target_budget[s] if target_budget[s] > 0 else cost_basis[s]
-                            add_triggered = (s, base_b * ratio, width, adds_done[s] + 1, a20, base_b, req_atr, ratio)
-                            want_add.append(add_triggered)
+                            req_add = base_b * ratio
+                            if eff_single_pos > 0 and eq_strat > 0:
+                                req_add = min(req_add, max(0.0, eq_strat * eff_single_pos - qty[s] * c))
+                            if req_add > 1e-6:
+                                add_triggered = (s, req_add, width, adds_done[s] + 1, a20, base_b, req_atr, ratio)
+                                want_add.append(add_triggered)
                     if is_last:
                         v38_note = f' · 浮盈 {r_mult:+.1f}R / {tk:.1f}×ATR止损 · 已扩仓 {adds_done[s]}/2' if use_v38 else ''
                         sig_by_sym[s] = dict(
@@ -1017,7 +1029,10 @@ def simulate_window(
                 loss_rate = 1.0 - (1.0 - width) * (1.0 - ONE_WAY_FEE) / (1.0 + ONE_WAY_FEE)
                 risk_frac = min(1.0, MAX_RISK / max(loss_rate, 1e-9))
                 mult = 1.0 + TILT * (ranks.get(s, 0.5) - 0.5)
-                raw_budgets[s] = base_slot * mult * risk_frac
+                b_raw = base_slot * mult * risk_frac
+                if eff_single_pos > 0 and eq_strat > 0:
+                    b_raw = min(b_raw, eq_strat * eff_single_pos)
+                raw_budgets[s] = b_raw
                 selected_idx.append(j)
                 if s in crypto_set:
                     crypto_used += 1
@@ -1134,6 +1149,7 @@ def _run_horizons(
     max_slots: int = DEFAULT_MAX_SLOTS,
     corr_cap: float = DEFAULT_CORR_CAP,
     crypto_cap: int = 0,
+    max_single_pos: float = DEFAULT_MAX_SINGLE_POS,
 ) -> dict:
     """对单标的或组合运行近 1、2、3、5 年动态滚动回测，并从最长连续窗口提取最新实时操作信号。"""
     ready_dates = [a['first_ready'] for a in assets if a['first_ready']]
@@ -1171,7 +1187,7 @@ def _run_horizons(
         row = simulate_window(
             assets, actual_start, end_iso, need_curve=True,
             strategy_version=strategy_version, max_slots=max_slots, corr_cap=corr_cap,
-            crypto_cap=crypto_cap, need_signal=want_sig,
+            crypto_cap=crypto_cap, max_single_pos=max_single_pos, need_signal=want_sig,
         )
         if want_sig:
             latest_signals = row.pop('current_signals', [])
@@ -1183,7 +1199,7 @@ def _run_horizons(
         row = simulate_window(
             assets, min_start, end_iso, need_curve=True,
             strategy_version=strategy_version, max_slots=max_slots, corr_cap=corr_cap,
-            crypto_cap=crypto_cap, need_signal=True,
+            crypto_cap=crypto_cap, max_single_pos=max_single_pos, need_signal=True,
         )
         latest_signals = row.pop('current_signals', [])
         best_curve = row['curve']
@@ -1206,10 +1222,11 @@ def _run_horizons(
 def run_backtest_query(raw_query: str, force_refresh: bool = False) -> dict:
     """主入口：自动同步当前生效策略版本（如 V3.7.2），返回各标的当前操作建议 + 近 1/2/3/5 年滚动回测对比。"""
     cfg = Config.from_env(reload_env=True)
-    stag = cfg.strategy_version or 'V3.7.2'
+    stag = cfg.strategy_version or 'V3.8.1'
     max_slots = cfg.max_slots
     crypto_cap = cfg.crypto_cap
     corr_cap = cfg.corr_cap
+    max_single_pos = cfg.max_single_pos_ratio
 
     tokens = parse_user_tokens(raw_query)
     if not tokens:
@@ -1264,7 +1281,8 @@ def run_backtest_query(raw_query: str, force_refresh: bool = False) -> dict:
         combo_title = ' + '.join(a['name'] for a in assets)
         combined = _run_horizons(
             assets, f'动态组合：{combo_title}',
-            strategy_version=stag, max_slots=max_slots, corr_cap=corr_cap, crypto_cap=crypto_cap,
+            strategy_version=stag, max_slots=max_slots, corr_cap=corr_cap,
+            crypto_cap=crypto_cap, max_single_pos=max_single_pos,
         )
 
     # 顶层当前操作建议：多标的时给出组合视角（含去重/槽位状态），单标的直接给出单标的建议
@@ -1286,7 +1304,10 @@ def run_backtest_query(raw_query: str, force_refresh: bool = False) -> dict:
     latest_end = min(a['dates'][-1] for a in assets)
     corr_desc = f'ρ<{corr_cap:.2f} 去重' if (corr_cap is not None and corr_cap > 0) else '多周期协方差柔性控仓'
     ccap_desc = f' · 加密≤{crypto_cap}席' if (crypto_cap and crypto_cap > 0) else ''
-    v38_desc = ' · 盈利扩仓(+2/+4ATR) + 阶梯止损(3R/5R)' if stag.upper().startswith('V3.8') else ' · 4×ATR锁定止损'
+    v38_desc = (
+        f' · 盈利扩仓(+2/+4ATR) + 单标≤{int(round(max_single_pos * 100))}% + 阶梯止损(6R/8R)'
+        if stag.upper().startswith('V3.8') else ' · 4×ATR锁定止损'
+    )
     strat_desc = (
         f'{stag}（动态跨资产池 · 多周期协方差 20/60/120 · 最多持 {max_slots} 仓{ccap_desc} · {corr_desc}{v38_desc}）'
         if stag != 'V3.6'

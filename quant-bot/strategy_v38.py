@@ -1,13 +1,15 @@
-"""V3.8 动态跨资产趋势增强引擎（方案二：盈利扩仓金字塔 A2 + 盈利阶梯止损 F）。
+"""V3.8.1 动态跨资产趋势增强引擎（盈利扩仓 A2 + 40% 单标累计仓位上限 + 6R/8R 高门槛阶梯止损）。
 
-经 7 标的现役池（16 起点全胜）及 21 只随机样本外标的（近 1/2/3/5 年 + 30 组随机 7 选 4）验证，
-在保留 V3.7.2 极简核心（MA200 + 3×ATR 入场 + 多周期协方差 40% 波动上限 + 7 选 4 / 加密≤1席）基础上，
-仅保留两项经受住样本外大考的模块：
+经现役 7 标的池（含/无 ZEC 49×365天 / 37×730天滚动）、20 只全新高弹盲测池（60组）、
+21 只随机股票（60组）与全球跨资产 18 标的池五轮盲测验证，在保留 V3.7.2 极简核心基础上：
 1. **盈利扩仓（A2）**：初始仓位保持满配，持仓盈利达到 `+2×入场ATR` 时用闲置现金扩仓 `40%`，
    达到 `+4×入场ATR` 时再扩仓 `25%`（每轮趋势最多加仓 2 次，亏损绝不补仓，仍受 40% 组合波动率与现金约束，
    加仓后止损线只升不降）。
-2. **阶梯止损（F）**：按初始风险倍数 `R = (收盘 - 入场价) / 初始止损距离` 阶梯保护浮盈：
-   `0~3R` 维持 `4.0×ATR`，`3~5R` 收紧至 `3.5×ATR`，`>=5R` 收紧至 `3.0×ATR`（止损位严格只升不降）。
+2. **单标的累计持仓上限（40%）**：新开仓或盈利扩仓后，单个标的累计市值不超过组合总净值的 `40%`，
+   防止单个 3× 杠杆 ETF 或高波币连续扩仓叠出过重单一暴露，多余现金留给池内其他龙头。
+3. **高门槛阶梯止损（6R/8R）**：按初始风险倍数 `R = (收盘 - 入场价) / 初始止损距离` 阶梯保护浮盈：
+   `0~6R` 维持 `4.0×ATR` 宽止损不误杀健康大牛股，`6~8R` 收紧至 `3.5×ATR`，`>=8R` 收紧至 `3.0×ATR`
+   专防超级暴涨妖币大顶腰斩（止损位严格只升不降）。
 """
 import copy
 
@@ -33,21 +35,25 @@ from strategy_v37 import (
     is_crypto_symbol,
 )
 
+# V3.8.1 单标的累计市值占比上限（新开仓与盈利扩仓均受此上限约束，0 表示不限）
+DEFAULT_MAX_SINGLE_POS = 0.40
+
 # V3.8-A2 盈利扩仓阶梯：(相对入场价上涨的 ATR 倍数, 扩仓占原基础预算比例)
 PYRAMID_STEPS = (
     (2.0, 0.40),
     (4.0, 0.25),
 )
 
-# V3.8-F 阶梯追踪止损：(盈利 R 倍数阈值, 移动止损 ATR 倍数)
+# V3.8.1 高门槛阶梯追踪止损：(盈利 R 倍数阈值, 移动止损 ATR 倍数)
+# 0~6R 保持原版 4.0×ATR 不误杀健康长牛；6~8R 收至 3.5×ATR；>=8R 收至 3.0×ATR 防超级暴涨腰斩
 TIERED_STOP_LEVELS = (
-    (5.0, 3.0),
-    (3.0, 3.5),
+    (8.0, 3.0),
+    (6.0, 3.5),
 )
 
 
 def tiered_trail_k(close: float, entry_price: float, init_stop_dist: float, *, enabled: bool = True) -> float:
-    """按当前浮盈 R 倍数返回阶梯追踪止损 ATR 倍数（默认 4.0，>=3R 收紧至 3.5，>=5R 收紧至 3.0）。"""
+    """按当前浮盈 R 倍数返回阶梯追踪止损 ATR 倍数（默认 4.0，>=6R 收紧至 3.5，>=8R 收紧至 3.0）。"""
     if not enabled or entry_price <= 0 or init_stop_dist <= 1e-12:
         return TRAIL_K
     r_mult = (close - entry_price) / init_stop_dist
@@ -71,6 +77,7 @@ def decide_v38(
     crypto_syms=None,
     enable_pyramid: bool = True,
     enable_tiered_stop: bool = True,
+    max_single_pos: float = DEFAULT_MAX_SINGLE_POS,
 ):
     """V3.8 决策引擎。
 
@@ -132,7 +139,12 @@ def decide_v38(
                     if gain_atr >= req_atr:
                         base_b = cs.target_budget if cs.target_budget > 0 else cs.entry_cost
                         if base_b > 0:
-                            add_candidates.append((j, s, base_b * ratio, width, mult, a, base_b, cs.adds_done + 1))
+                            req_add = base_b * ratio
+                            if max_single_pos and max_single_pos > 0 and total > 0:
+                                room = max(0.0, total * max_single_pos - cs.qty * c)
+                                req_add = min(req_add, room)
+                            if req_add > 1e-6:
+                                add_candidates.append((j, s, req_add, width, mult, a, base_b, cs.adds_done + 1))
             continue
 
         cs.ref = min(cs.ref, c)
@@ -181,6 +193,8 @@ def decide_v38(
         st.coins[s].ref = c
         loss = 1.0 - (1.0 - width) * (1.0 - fee) / (1.0 + fee)
         budget = total / slot_div * mult * min(1.0, MAX_RISK / max(loss, 1e-9))
+        if max_single_pos and max_single_pos > 0 and total > 0:
+            budget = min(budget, total * max_single_pos)
         planned[s] = (budget, width, mult, dict(is_add=False, add_step=0, atr=a, target_budget=budget))
         new_w[j] += budget / ((1.0 + fee) * total) if total > 0 else 0.0
         selected_idx.append(j)
@@ -211,8 +225,11 @@ def decide_v38(
     return st, sells, buys, views, k
 
 
-def paper_execute_v38(st: PortfolioState, sells, buys, fill_prices, fee, day, min_notional=10.0):
-    """V3.8 模拟盘撮合：支持首次建仓与盈利扩仓（扩仓时止损线只升不降，保留原始入场价/ATR/初始止损距）。"""
+def paper_execute_v38(
+    st: PortfolioState, sells, buys, fill_prices, fee, day,
+    min_notional=10.0, max_single_pos: float = DEFAULT_MAX_SINGLE_POS,
+):
+    """V3.8.1 模拟盘撮合：支持首次建仓、盈利扩仓与单标累计持仓上限（止损线只升不降）。"""
     fills, skips = [], []
     pool_cash_before = st.cash
 
@@ -235,6 +252,13 @@ def paper_execute_v38(st: PortfolioState, sells, buys, fill_prices, fee, day, mi
         s, budget, width, _, meta = item
         px = fill_prices[s]
         spend = min(budget, avail)
+        if max_single_pos and max_single_pos > 0:
+            eq_now = st.cash + sum(
+                c_st.qty * fill_prices.get(sym_k, c_st.entry_price)
+                for sym_k, c_st in st.coins.items() if c_st.qty > 0
+            )
+            cur_sym_val = st.coins[s].qty * px if s in st.coins else 0.0
+            spend = min(spend, max(0.0, eq_now * max_single_pos - cur_sym_val))
         if spend < min_notional or spend * (1.0 - width) * (1.0 - EXIT_BUFFER) < min_notional:
             skips.append((day, s, 'entry_floor'))
             continue

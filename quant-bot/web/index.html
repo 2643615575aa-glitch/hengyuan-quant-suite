@@ -734,7 +734,8 @@ function render(d) {
   document.getElementById('ddLimitTag').textContent = `熔断保护 -${(d.max_drawdown_limit * 100).toFixed(0)}%`;
 
   document.getElementById('kpiCash').textContent = `${d.cash_usdt.toFixed(0)} U`;
-  document.getElementById('capLimitTag').textContent = `单笔封顶 ${d.max_single_order.toFixed(0)} U`;
+  const singleCapTxt = (d.max_single_pos_ratio && d.max_single_pos_ratio > 0) ? ` · 单标≤${Math.round(d.max_single_pos_ratio * 100)}%` : '';
+  document.getElementById('capLimitTag').textContent = `单笔 ${d.max_single_order.toFixed(0)} U${singleCapTxt}`;
 
   // Dark Schedule Card
   const sortedByRank = [...(snap.coins || [])].sort((a, b) => (b.rank || 0) - (a.rank || 0));
@@ -744,7 +745,7 @@ function render(d) {
     : '强度居首：<strong>--</strong>';
   document.getElementById('lastDayTag').textContent = `已处理至 ${d.last_processed_day || '--'}`;
   const corrTxt = (d.corr_cap && d.corr_cap > 0) ? `ρ<${d.corr_cap.toFixed(2)} 去重` : '40% 组合波动率上限柔性控仓';
-  const v38Tag = (d.enable_pyramid || d.enable_tiered_stop) ? ' · 盈利扩仓(+2/+4ATR) · 阶梯止损(3R/5R)' : '';
+  const v38Tag = (d.enable_pyramid || d.enable_tiered_stop) ? ` · 盈利扩仓(+2/+4ATR) · 6R/8R阶梯止损${singleCapTxt}` : '';
   document.getElementById('snapMeta').textContent =
     `数据源: ${(snap.sources || []).join(', ')} · 多周期协方差(20/60/120) · ${corrTxt}${v38Tag}`;
 

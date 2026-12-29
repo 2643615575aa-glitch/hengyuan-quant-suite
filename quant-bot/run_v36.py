@@ -167,6 +167,22 @@ def execute_live(client: BinanceSpotClient, st: PortfolioState, sells, buys, cfg
             flt = client.get_symbol_filters(s)
             min_n = max(12.0, flt['minNotional'])
             spend = min(budget, cfg.max_single_order_usdt, avail_usdt)
+            if cfg.max_single_pos_ratio > 0:
+                live_px_map = {}
+                for sym_k in cfg.symbols:
+                    if sym_k in st.coins and st.coins[sym_k].qty > 0:
+                        try:
+                            live_px_map[sym_k] = client.get_price(sym_k)
+                        except Exception:
+                            live_px_map[sym_k] = st.coins[sym_k].entry_price
+                eq_est = st.cash + sum(st.coins[k].qty * live_px_map.get(k, 0.0) for k in live_px_map)
+                cur_sym_val = st.coins[s].qty * live_px_map.get(s, 0.0) if (s in st.coins and st.coins[s].qty > 0) else 0.0
+                pos_room = max(0.0, eq_est * cfg.max_single_pos_ratio - cur_sym_val)
+                if spend > pos_room + 1e-6:
+                    spend = pos_room
+                    if spend < min_n:
+                        skips.append((day, s, 'single_pos_cap'))
+                        continue
             if spend < min_n or spend * (1.0 - width) * (1.0 - EXIT_BUFFER) < flt['minNotional']:
                 skips.append((day, s, 'entry_floor'))
                 continue
@@ -310,6 +326,7 @@ def run_once(cfg: Config, status_only: bool = False):
             st, mkt, ranks, cov, syms, cfg.est_one_way_fee,
             max_slots=cfg.max_slots, corr_cap=cfg.corr_cap, crypto_cap=cfg.crypto_cap,
             enable_pyramid=pyr_on, enable_tiered_stop=tier_on,
+            max_single_pos=cfg.max_single_pos_ratio,
         )
         for s in syms:
             views[s].action = 'INIT_WATCH'
@@ -321,6 +338,7 @@ def run_once(cfg: Config, status_only: bool = False):
             st, mkt, ranks, cov, syms, cfg.est_one_way_fee,
             max_slots=cfg.max_slots, corr_cap=cfg.corr_cap, crypto_cap=cfg.crypto_cap,
             enable_pyramid=pyr_on, enable_tiered_stop=tier_on,
+            max_single_pos=cfg.max_single_pos_ratio,
         )
         for s in syms:
             views[s].action = 'INIT_WATCH' if s in newly_added else 'ALREADY_DONE'
@@ -347,6 +365,7 @@ def run_once(cfg: Config, status_only: bool = False):
             st, mkt, ranks, cov, syms, cfg.est_one_way_fee,
             max_slots=cfg.max_slots, corr_cap=cfg.corr_cap, crypto_cap=cfg.crypto_cap,
             enable_pyramid=pyr_on, enable_tiered_stop=tier_on,
+            max_single_pos=cfg.max_single_pos_ratio,
         )
         if circuit_tripped and buys:
             for item in buys:
@@ -360,7 +379,10 @@ def run_once(cfg: Config, status_only: bool = False):
             if live:
                 fills, skips = execute_live(client, st, sells, buys, cfg, report_day)
             else:
-                fills, skips = paper_execute_v38(st, sells, buys, spot_map, cfg.est_one_way_fee, report_day)
+                fills, skips = paper_execute_v38(
+                    st, sells, buys, spot_map, cfg.est_one_way_fee, report_day,
+                    max_single_pos=cfg.max_single_pos_ratio,
+                )
             st.last_processed_day = report_day
             for fl in fills:
                 append_csv(TRADES_CSV, {**fl, 'mode': mode_label})
