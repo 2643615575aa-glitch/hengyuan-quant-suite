@@ -29,7 +29,7 @@ from strategy_v36 import (
     strength_at,
 )
 from strategy_v37 import is_crypto_symbol, multi_cov_at
-from strategy_v38 import decide_v38, paper_execute_v38, tiered_trail_k
+from strategy_v38 import decide_v38, efficiency_ratio_from_bars, paper_execute_v38, tiered_trail_k
 
 STATE_PATH = BOT_DIR / 'state_v36.json'
 TRADES_CSV = BOT_DIR / 'trades_v36.csv'
@@ -288,16 +288,18 @@ def run_once(cfg: Config, status_only: bool = False):
     common_days = sorted(set.intersection(*({b[0] for b in bars_map[s]} for s in syms)))
     report_day = common_days[-1]
 
-    # 2. 构造行情指标、横截面强度排名与 60 天协方差矩阵
+    # 2. 构造行情指标、横截面强度排名、20日趋势效率 ER20 与多周期协方差矩阵
     mkt = {}
     closes_dict = {}
     series_dict = {}
+    er_map = {}
     for s in syms:
         trimmed = [b for b in bars_map[s] if b[0] <= report_day]
         ma, a20 = compute_indicators(trimmed, cfg.ma_window, cfg.atr_window)
         mkt[s] = (trimmed[-1][4], ma, a20)
         closes_dict[s] = {b[0]: b[4] for b in trimmed}
         series_dict[s] = [(b[0], b[4]) for b in trimmed]
+        er_map[s] = efficiency_ratio_from_bars(trimmed)
 
     ranks = strength_at(closes_dict, report_day)
     cov = multi_cov_at(series_dict, report_day)
@@ -327,6 +329,7 @@ def run_once(cfg: Config, status_only: bool = False):
             max_slots=cfg.max_slots, corr_cap=cfg.corr_cap, crypto_cap=cfg.crypto_cap,
             enable_pyramid=pyr_on, enable_tiered_stop=tier_on,
             max_single_pos=cfg.max_single_pos_ratio,
+            er_map=er_map, add2_min_er=cfg.add2_min_er,
         )
         for s in syms:
             views[s].action = 'INIT_WATCH'
@@ -339,6 +342,7 @@ def run_once(cfg: Config, status_only: bool = False):
             max_slots=cfg.max_slots, corr_cap=cfg.corr_cap, crypto_cap=cfg.crypto_cap,
             enable_pyramid=pyr_on, enable_tiered_stop=tier_on,
             max_single_pos=cfg.max_single_pos_ratio,
+            er_map=er_map, add2_min_er=cfg.add2_min_er,
         )
         for s in syms:
             views[s].action = 'INIT_WATCH' if s in newly_added else 'ALREADY_DONE'
@@ -366,6 +370,7 @@ def run_once(cfg: Config, status_only: bool = False):
             max_slots=cfg.max_slots, corr_cap=cfg.corr_cap, crypto_cap=cfg.crypto_cap,
             enable_pyramid=pyr_on, enable_tiered_stop=tier_on,
             max_single_pos=cfg.max_single_pos_ratio,
+            er_map=er_map, add2_min_er=cfg.add2_min_er,
         )
         if circuit_tripped and buys:
             for item in buys:

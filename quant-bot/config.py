@@ -56,11 +56,12 @@ class Config:
 
     # 运行与风控开关
     exchange: str = 'binance'  # binance | gate
-    strategy_version: str = 'V3.8.1'
+    strategy_version: str = 'V3.8.2'
     max_slots: int = 4
     crypto_cap: int = 1  # 加密组最大同时持仓席位数（0 表示不限）
     corr_cap: float = 0.0  # <= 0 表示关闭硬相关性去重，仅由多周期协方差 40% 波动上限柔性控仓
     max_single_pos_ratio: float = 0.40  # V3.8.1 单标的累计持仓市值占比上限（0 表示不限）
+    add2_min_er: float = 0.30  # V3.8.2 高位第 2 次扩仓趋势效率最低门槛（<=0 表示关闭）
     enable_pyramid: bool = True  # V3.8-A2：盈利扩仓金字塔（+2ATR扩40% / +4ATR扩25%）
     enable_tiered_stop: bool = True  # V3.8.1：高门槛阶梯止损（6R收3.5ATR / 8R收3ATR）
     live_trading: bool = False
@@ -131,11 +132,12 @@ class Config:
         return cls(
             symbols=syms,
             exchange=ex,
-            strategy_version=os.environ.get('STRATEGY_VERSION', 'V3.8.1').strip().upper() or 'V3.8.1',
+            strategy_version=os.environ.get('STRATEGY_VERSION', 'V3.8.2').strip().upper() or 'V3.8.2',
             max_slots=int(_float('MAX_SLOTS', 4)),
             crypto_cap=int(_float('CRYPTO_CAP', 1)),
             corr_cap=corr_cap,
             max_single_pos_ratio=_float('MAX_SINGLE_POS_RATIO', 0.40),
+            add2_min_er=_float('ADD2_MIN_ER', 0.30),
             enable_pyramid=_bool('ENABLE_PYRAMID', True),
             enable_tiered_stop=_bool('ENABLE_TIERED_STOP', True),
             live_trading=_bool('LIVE_TRADING', False),

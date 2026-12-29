@@ -745,7 +745,8 @@ function render(d) {
     : '强度居首：<strong>--</strong>';
   document.getElementById('lastDayTag').textContent = `已处理至 ${d.last_processed_day || '--'}`;
   const corrTxt = (d.corr_cap && d.corr_cap > 0) ? `ρ<${d.corr_cap.toFixed(2)} 去重` : '40% 组合波动率上限柔性控仓';
-  const v38Tag = (d.enable_pyramid || d.enable_tiered_stop) ? ` · 盈利扩仓(+2/+4ATR) · 6R/8R阶梯止损${singleCapTxt}` : '';
+  const erTxt = (d.add2_min_er && d.add2_min_er > 0) ? ` · 二扩ER≥${Number(d.add2_min_er).toFixed(2)}` : '';
+  const v38Tag = (d.enable_pyramid || d.enable_tiered_stop) ? ` · 盈利扩仓(+2/+4ATR) · 6R/8R阶梯止损${singleCapTxt}${erTxt}` : '';
   document.getElementById('snapMeta').textContent =
     `数据源: ${(snap.sources || []).join(', ')} · 多周期协方差(20/60/120) · ${corrTxt}${v38Tag}`;
 

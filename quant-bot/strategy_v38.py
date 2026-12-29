@@ -1,15 +1,11 @@
-"""V3.8.1 动态跨资产趋势增强引擎（盈利扩仓 A2 + 40% 单标累计仓位上限 + 6R/8R 高门槛阶梯止损）。
+"""V3.8.2 动态跨资产趋势增强引擎（盈利扩仓 A2 + 40% 单标累计上限 + 6R/8R 阶梯止损 + 高位二扩 ER≥0.30 过滤）。
 
-经现役 7 标的池（含/无 ZEC 49×365天 / 37×730天滚动）、20 只全新高弹盲测池（60组）、
-21 只随机股票（60组）与全球跨资产 18 标的池五轮盲测验证，在保留 V3.7.2 极简核心基础上：
-1. **盈利扩仓（A2）**：初始仓位保持满配，持仓盈利达到 `+2×入场ATR` 时用闲置现金扩仓 `40%`，
-   达到 `+4×入场ATR` 时再扩仓 `25%`（每轮趋势最多加仓 2 次，亏损绝不补仓，仍受 40% 组合波动率与现金约束，
-   加仓后止损线只升不降）。
-2. **单标的累计持仓上限（40%）**：新开仓或盈利扩仓后，单个标的累计市值不超过组合总净值的 `40%`，
-   防止单个 3× 杠杆 ETF 或高波币连续扩仓叠出过重单一暴露，多余现金留给池内其他龙头。
-3. **高门槛阶梯止损（6R/8R）**：按初始风险倍数 `R = (收盘 - 入场价) / 初始止损距离` 阶梯保护浮盈：
-   `0~6R` 维持 `4.0×ATR` 宽止损不误杀健康大牛股，`6~8R` 收紧至 `3.5×ATR`，`>=8R` 收紧至 `3.0×ATR`
-   专防超级暴涨妖币大顶腰斩（止损位严格只升不降）。
+经全天候 10 类市场（美/A/港/商品/加密/杠杆ETF/全球宏观）× 1/2/3/5 年及全球 55 资产 100 组随机盲盒验证：
+1. **盈利扩仓（A2）**：初始仓位保持满配，盈利 `+2×ATR` 时扩仓 `40%`，盈利 `+4×ATR` 时扩仓 `25%`（亏损绝不补仓）。
+2. **单标的累计持仓上限（40%）**：新开仓与扩仓后单个标的市值不超过总净值 `40%`。
+3. **高门槛阶梯止损（6R/8R）**：`0~6R` 守 `4.0×ATR` 不误杀健康长牛；`6~8R` 收 `3.5×ATR`；`>=8R` 收 `3.0×ATR` 防腰斩。
+4. **高位二扩趋势效率过滤（ER20 ≥ 0.30）**：底仓与第 1 扩完全放行；仅在追加高位第 2 扩（`+4×ATR`）时要求近 20 个有效交易日
+   考夫曼效率系数 `ER20 >= 0.30`，锯齿震荡市自动管住手不追高，在 1/2/3/5 年全球随机盲盒中实现收益与回撤四连胜。
 """
 import copy
 
@@ -38,6 +34,10 @@ from strategy_v37 import (
 # V3.8.1 单标的累计市值占比上限（新开仓与盈利扩仓均受此上限约束，0 表示不限）
 DEFAULT_MAX_SINGLE_POS = 0.40
 
+# V3.8.2 高位第 2 次盈利扩仓趋势效率过滤（仅作用于第 2 扩 +4×ATR，底仓与第 1 扩不受限；<=0 表示关闭）
+DEFAULT_ER_WINDOW = 20
+DEFAULT_ADD2_MIN_ER = 0.30
+
 # V3.8-A2 盈利扩仓阶梯：(相对入场价上涨的 ATR 倍数, 扩仓占原基础预算比例)
 PYRAMID_STEPS = (
     (2.0, 0.40),
@@ -50,6 +50,30 @@ TIERED_STOP_LEVELS = (
     (8.0, 3.0),
     (6.0, 3.5),
 )
+
+
+def efficiency_ratio_from_bars(bars, window: int = DEFAULT_ER_WINDOW, skip_flat_bars: bool = True) -> float:
+    """计算考夫曼效率系数 ER_n = |P_t - P_{t-n}| / sum(|P_i - P_{i-1}|)。
+
+    自动跳过股票代币周末平盘填充日（O=H=L=C=昨收），使股票代币严格按有效交易日计算 20 日趋势效率。
+    """
+    if len(bars) <= window:
+        return 1.0
+    if skip_flat_bars:
+        active_closes = [bars[0][4]]
+        for i in range(1, len(bars)):
+            _, o, h, l, c = bars[i]
+            prev_c = bars[i - 1][4]
+            if h == l and o == c and abs(c - prev_c) <= max(1e-12, abs(prev_c) * 1e-9):
+                continue
+            active_closes.append(c)
+        closes = active_closes if len(active_closes) > window else [b[4] for b in bars]
+    else:
+        closes = [b[4] for b in bars]
+    seg = closes[-(window + 1):]
+    net = abs(seg[-1] - seg[0])
+    path = sum(abs(seg[i] - seg[i - 1]) for i in range(1, len(seg)))
+    return (net / path) if path > 1e-12 else 0.0
 
 
 def tiered_trail_k(close: float, entry_price: float, init_stop_dist: float, *, enabled: bool = True) -> float:
@@ -78,6 +102,8 @@ def decide_v38(
     enable_pyramid: bool = True,
     enable_tiered_stop: bool = True,
     max_single_pos: float = DEFAULT_MAX_SINGLE_POS,
+    er_map: dict | None = None,
+    add2_min_er: float = DEFAULT_ADD2_MIN_ER,
 ):
     """V3.8 决策引擎。
 
@@ -137,14 +163,25 @@ def decide_v38(
                     gain_atr = (c - cs.entry_price) / cs.entry_atr
                     req_atr, ratio = PYRAMID_STEPS[cs.adds_done]
                     if gain_atr >= req_atr:
-                        base_b = cs.target_budget if cs.target_budget > 0 else cs.entry_cost
-                        if base_b > 0:
-                            req_add = base_b * ratio
-                            if max_single_pos and max_single_pos > 0 and total > 0:
-                                room = max(0.0, total * max_single_pos - cs.qty * c)
-                                req_add = min(req_add, room)
-                            if req_add > 1e-6:
-                                add_candidates.append((j, s, req_add, width, mult, a, base_b, cs.adds_done + 1))
+                        next_step = cs.adds_done + 1
+                        # V3.8.2：仅高位第 2 次扩仓（+4×ATR）检查趋势效率 ER20 >= 0.30；第 1 扩完全放行
+                        if (
+                            next_step >= 2
+                            and add2_min_er > 0
+                            and er_map is not None
+                            and s in er_map
+                            and float(er_map[s]) < add2_min_er
+                        ):
+                            views[s].reason += f' · 高位二扩暂缓(ER20={float(er_map[s]):.2f}<{add2_min_er:.2f})'
+                        else:
+                            base_b = cs.target_budget if cs.target_budget > 0 else cs.entry_cost
+                            if base_b > 0:
+                                req_add = base_b * ratio
+                                if max_single_pos and max_single_pos > 0 and total > 0:
+                                    room = max(0.0, total * max_single_pos - cs.qty * c)
+                                    req_add = min(req_add, room)
+                                if req_add > 1e-6:
+                                    add_candidates.append((j, s, req_add, width, mult, a, base_b, next_step))
             continue
 
         cs.ref = min(cs.ref, c)

@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from config import Config
 from run_v36 import execute_live
 from strategy_v36 import CoinState, PortfolioState
-from strategy_v38 import decide_v38, paper_execute_v38, tiered_trail_k
+from strategy_v38 import decide_v38, efficiency_ratio_from_bars, paper_execute_v38, tiered_trail_k
 
 
 class TestV38Engine(unittest.TestCase):
@@ -260,6 +260,79 @@ class TestV38Engine(unittest.TestCase):
         self.assertEqual(len(ph['high_corr_pairs']), 1)
         self.assertGreaterEqual(ph['high_corr_pairs'][0]['corr'], 0.95)
         self.assertEqual(len(ph['decay_warnings']), 2)
+
+
+    def test_efficiency_ratio_straight_sawtooth_and_weekend_flat(self):
+        """V3.8.2 考夫曼效率系数 ER20：单边趋势=1.0、锯齿震荡<0.2、股票代币周末平盘填充自动跳过。"""
+        # 1) 纯单边直线拉升 25 天 -> ER20 == 1.0
+        straight = [(f'2026-01-{i+1:02d}', 100 + i, 101 + i, 99 + i, 100.0 + i) for i in range(25)]
+        self.assertAlmostEqual(efficiency_ratio_from_bars(straight, window=20), 1.0, places=6)
+
+        # 2) 来回锯齿震荡（涨 5 跌 5 交替）-> ER20 极低
+        saw = []
+        px = 100.0
+        for i in range(25):
+            px = 105.0 if i % 2 == 1 else 100.0
+            saw.append((f'2026-01-{i+1:02d}', px, px + 1.0, px - 1.0, px))
+        self.assertLess(efficiency_ratio_from_bars(saw, window=20), 0.15)
+
+        # 3) 插入周末平盘填充日（O=H=L=C=昨收）的股票代币：skip_flat_bars=True 仍精准得 1.0
+        stock_token = []
+        c_val = 100.0
+        for i in range(35):
+            if i % 7 in (5, 6):
+                stock_token.append((f'2026-01-{i+1:02d}', c_val, c_val, c_val, c_val))
+            else:
+                c_val += 2.0
+                stock_token.append((f'2026-01-{i+1:02d}', c_val - 1.0, c_val + 1.0, c_val - 2.0, c_val))
+        self.assertAlmostEqual(efficiency_ratio_from_bars(stock_token, window=20, skip_flat_bars=True), 1.0, places=6)
+
+    def test_v382_add2_er_filter_blocks_choppy_allows_add1_and_clean_trend(self):
+        """V3.8.2：第 1 扩完全不受 ER 限制；高位第 2 扩在 ER20<0.30 时暂缓，在 ER20>=0.30 时正常放行。"""
+        syms = ['POPMARTBUSDT', 'BTCUSDT']
+        cov = [[0.04, 0.0], [0.0, 0.04]]
+        ranks = {'POPMARTBUSDT': 0.8, 'BTCUSDT': 0.5}
+        st = PortfolioState(
+            cash=400.0,
+            coins={
+                'POPMARTBUSDT': CoinState(
+                    qty=2.0, stop=85.0, ref=100.0, entry_day='2026-01-01',
+                    entry_price=100.0, entry_cost=200.0, entry_atr=5.0,
+                    init_stop_dist=15.0, target_budget=200.0, adds_done=0,
+                ),
+                'BTCUSDT': CoinState(ref=100.0),
+            },
+        )
+        # 1) 第 1 次扩仓 (+2ATR = 110)：即使 ER20 仅 0.10 也完全放行
+        mkt_add1 = {'POPMARTBUSDT': (110.0, 90.0, 5.0), 'BTCUSDT': (80.0, 100.0, 5.0)}
+        _, _, buys1, views1, _ = decide_v38(
+            st, mkt_add1, ranks, cov, syms, fee=0.0015, max_slots=4, crypto_cap=1,
+            max_single_pos=0.0, er_map={'POPMARTBUSDT': 0.10, 'BTCUSDT': 0.50}, add2_min_er=0.30,
+        )
+        self.assertEqual(len(buys1), 1)
+        self.assertEqual(buys1[0][4]['add_step'], 1)
+        self.assertEqual(views1['POPMARTBUSDT'].action, 'ADD')
+
+        # 2) 高位第 2 次扩仓 (+4ATR = 120)：锯齿市 ER20=0.22 < 0.30 时被拦截且保留清晰理由
+        st.coins['POPMARTBUSDT'].adds_done = 1
+        mkt_add2 = {'POPMARTBUSDT': (120.0, 90.0, 5.0), 'BTCUSDT': (80.0, 100.0, 5.0)}
+        _, _, buys2_blocked, views2_blocked, _ = decide_v38(
+            st, mkt_add2, ranks, cov, syms, fee=0.0015, max_slots=4, crypto_cap=1,
+            max_single_pos=0.0, er_map={'POPMARTBUSDT': 0.22, 'BTCUSDT': 0.50}, add2_min_er=0.30,
+        )
+        self.assertEqual(buys2_blocked, [])
+        self.assertEqual(views2_blocked['POPMARTBUSDT'].action, 'HOLD')
+        self.assertIn('高位二扩暂缓', views2_blocked['POPMARTBUSDT'].reason)
+        self.assertIn('ER20=0.22', views2_blocked['POPMARTBUSDT'].reason)
+
+        # 3) 高位第 2 次扩仓：流畅趋势 ER20=0.35 >= 0.30 时正常放行
+        _, _, buys2_ok, views2_ok, _ = decide_v38(
+            st, mkt_add2, ranks, cov, syms, fee=0.0015, max_slots=4, crypto_cap=1,
+            max_single_pos=0.0, er_map={'POPMARTBUSDT': 0.35, 'BTCUSDT': 0.50}, add2_min_er=0.30,
+        )
+        self.assertEqual(len(buys2_ok), 1)
+        self.assertEqual(buys2_ok[0][4]['add_step'], 2)
+        self.assertEqual(views2_ok['POPMARTBUSDT'].action, 'ADD')
 
 
 if __name__ == '__main__':

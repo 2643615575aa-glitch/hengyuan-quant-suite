@@ -35,7 +35,7 @@ from strategy_v36 import (
     strength_at,
 )
 from strategy_v37 import is_crypto_symbol, multi_cov_at
-from strategy_v38 import PYRAMID_STEPS, decide_v38, tiered_trail_k
+from strategy_v38 import PYRAMID_STEPS, decide_v38, efficiency_ratio_from_bars, tiered_trail_k
 
 WEB_DIR = BOT_DIR / 'web'
 STATE_PATH = BOT_DIR / 'state_v36.json'
@@ -253,7 +253,7 @@ def _fetch_live_snapshot(cfg: Config) -> dict:
 
     common_days = sorted(set.intersection(*({b[0] for b in bars_map[s]} for s in syms)))
     latest_day = common_days[-1]
-    mkt, closes_dict, series_dict, trimmed_map = {}, {}, {}, {}
+    mkt, closes_dict, series_dict, trimmed_map, er_map = {}, {}, {}, {}, {}
     for s in syms:
         trimmed = [b for b in bars_map[s] if b[0] <= latest_day]
         trimmed_map[s] = trimmed
@@ -261,6 +261,7 @@ def _fetch_live_snapshot(cfg: Config) -> dict:
         mkt[s] = (trimmed[-1][4], ma, a20)
         closes_dict[s] = {b[0]: b[4] for b in trimmed}
         series_dict[s] = [(b[0], b[4]) for b in trimmed]
+        er_map[s] = efficiency_ratio_from_bars(trimmed)
 
     ranks = strength_at(closes_dict, latest_day)
     cov = multi_cov_at(series_dict, latest_day)
@@ -280,6 +281,7 @@ def _fetch_live_snapshot(cfg: Config) -> dict:
         max_slots=cfg.max_slots, corr_cap=cfg.corr_cap, crypto_cap=cfg.crypto_cap,
         enable_pyramid=pyr_on, enable_tiered_stop=tier_on,
         max_single_pos=cfg.max_single_pos_ratio,
+        er_map=er_map, add2_min_er=cfg.add2_min_er,
     )
 
     today_bjt = _today_bjt()
@@ -321,6 +323,7 @@ def _fetch_live_snapshot(cfg: Config) -> dict:
             ma200=ma,
             ma_gap=spot / ma - 1.0,
             atr20=a20,
+            er20=round(er_map[s], 3),
             stop_width=width,
             vol_blocked=width > MAX_WIDTH,
             rank=rk,
@@ -346,6 +349,7 @@ def _fetch_live_snapshot(cfg: Config) -> dict:
         fetched_day=today_bjt,
         strategy_version=cfg.strategy_version,
         crypto_cap=cfg.crypto_cap,
+        add2_min_er=cfg.add2_min_er,
         latest_bar_day=latest_day,
         sources=sorted(sources),
         real_exchange_usdt=real_usdt,
@@ -380,6 +384,7 @@ def build_payload(force_refresh: bool = False) -> dict:
                 or snap.get('fetched_day') != today_bjt
                 or snap.get('strategy_version') != cfg.strategy_version
                 or snap.get('crypto_cap') != cfg.crypto_cap
+                or snap.get('add2_min_er') != cfg.add2_min_er
                 or (st.last_processed_day and snap.get('latest_bar_day', '') < st.last_processed_day)
             )
             if stale:
@@ -505,7 +510,8 @@ def build_payload(force_refresh: bool = False) -> dict:
     ccap_txt = f' · 加密≤{cfg.crypto_cap}席' if cfg.crypto_cap > 0 else ''
     use_v38 = cfg.strategy_version.upper().startswith('V3.8')
     cap_txt = f' · 单标≤{int(round(cfg.max_single_pos_ratio * 100))}%' if cfg.max_single_pos_ratio > 0 else ''
-    v38_txt = f' · 盈利扩仓+6R/8R止损{cap_txt}' if (use_v38 and cfg.enable_pyramid and cfg.enable_tiered_stop) else ''
+    er_txt = f' · 二扩ER≥{cfg.add2_min_er:.2f}' if cfg.add2_min_er > 0 else ''
+    v38_txt = f' · 盈利扩仓+6R/8R止损{cap_txt}{er_txt}' if (use_v38 and cfg.enable_pyramid and cfg.enable_tiered_stop) else ''
     corr_txt = f'ρ<{cfg.corr_cap:.2f} · 多周期协方差' if cfg.corr_cap > 0 else '多周期协方差柔性控仓'
     return dict(
         version=f'{cfg.strategy_version} 动态跨资产池（{len(cfg.symbols)}选{slot_cap}{ccap_txt}{v38_txt} · {corr_txt}）',
@@ -516,6 +522,7 @@ def build_payload(force_refresh: bool = False) -> dict:
         crypto_cap=cfg.crypto_cap,
         corr_cap=cfg.corr_cap,
         max_single_pos_ratio=cfg.max_single_pos_ratio,
+        add2_min_er=cfg.add2_min_er,
         enable_pyramid=use_v38 and cfg.enable_pyramid,
         enable_tiered_stop=use_v38 and cfg.enable_tiered_stop,
         mode='LIVE 实盘' if cfg.is_live_armed else 'PAPER 模拟盘',
