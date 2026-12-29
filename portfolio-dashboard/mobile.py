@@ -45,6 +45,16 @@ def _load_sessions():
     sessions[k]=exp
     devices[k]=raw.get('devices',{}).get(k,['',''])
  except Exception:pass
+def _cleanup_stale_tunnels():
+ """清理遗留的僵尸 ssh.exe 隧道，避免旧进程占用阿里云 19865 端口导致新隧道失败并触发 403。"""
+ try:
+  subprocess.run(
+   ['powershell','-NoProfile','-WindowStyle','Hidden','-Command',
+    "Get-CimInstance Win32_Process -Filter \"Name='ssh.exe'\" | Where-Object { $_.CommandLine -like '*19865:127.0.0.1:18765*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"],
+   stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+   creationflags=subprocess.CREATE_NO_WINDOW,timeout=8
+  )
+ except Exception:pass
 def stop_child():
  child=state.get('child')
  if child and child.poll() is None:child.terminate()
@@ -55,6 +65,8 @@ def worker():
   if not auth.get('enabled'):time.sleep(1);continue
   try:
    state.update(status='正在连接阿里云…',url='')
+   _cleanup_stale_tunnels()
+   time.sleep(1)
    c=subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW)
    state['child']=c
    time.sleep(3)
