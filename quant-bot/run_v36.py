@@ -21,6 +21,7 @@ from gate_client import GateSpotClient
 from intraday_guard import evaluate_intraday_emergency, save_guard_status
 from market_data import get_daily_bars_and_spot
 from notifier import push_notifications, save_report
+from reconcile import reconcile_portfolio
 from strategy_v31 import compute_indicators
 from strategy_v36 import (
     EXIT_BUFFER,
@@ -382,7 +383,28 @@ def run_once(cfg: Config, status_only: bool = False):
         if not status_only:
             st = new_st
             if live:
-                fills, skips = execute_live(client, st, sells, buys, cfg, report_day)
+                recon = reconcile_portfolio(client, st, cfg, spot_map, save=True)
+                if recon['has_critical']:
+                    crit_msgs = [i['message'] for i in recon['issues'] if i['severity'] == 'critical']
+                    print('[对账拦截] 检测到严重账实差异：' + '；'.join(crit_msgs))
+                    blocked = set(recon['blocked_symbols'])
+                    sells = [s for s in sells if s not in blocked]
+                    if any(i['code'] == 'cash_shortage' for i in recon['issues']):
+                        buys = []
+                    else:
+                        buys = [b for b in buys if b[0] not in blocked]
+                    for m in crit_msgs:
+                        skips.append(('RECONCILE', 'ACCOUNT', m))
+                    try:
+                        push_notifications(
+                            cfg,
+                            f'【账实差异告警】{cfg.strategy_version} 实盘自动对账拦截',
+                            '# 交易所与本地账本自动对账告警\n\n' + '\n'.join(f'- {m}' for m in crit_msgs),
+                        )
+                    except Exception:
+                        pass
+                fills, more_skips = execute_live(client, st, sells, buys, cfg, report_day)
+                skips.extend(more_skips)
             else:
                 fills, skips = paper_execute_v38(
                     st, sells, buys, spot_map, cfg.est_one_way_fee, report_day,
@@ -565,6 +587,7 @@ def main():
     parser.add_argument('--test-binance', '--test-exchange', dest='test_exchange', action='store_true', help='测试交易所 API 连通性与下单前校验（不发真单）')
     parser.add_argument('--test-notify', action='store_true', help='发送一条测试通知')
     parser.add_argument('--intraday-guard', action='store_true', help='执行一次盘中黑天鹅极端护盘巡检')
+    parser.add_argument('--reconcile', action='store_true', help='只读核对交易所真实持仓/现金与本地账本是否一致')
     args = parser.parse_args()
     cfg = Config.from_env()
     if args.test_notify:
@@ -595,24 +618,33 @@ def main():
                     if args.intraday_guard:
                         res = run_intraday_guard(run_cfg)
                         print(json.dumps(res, ensure_ascii=False, indent=2))
+                    elif args.reconcile:
+                        cli = build_exchange_client(run_cfg)
+                        st_r = load_or_init_state(run_cfg)
+                        res = reconcile_portfolio(cli, st_r, run_cfg, save=True)
+                        print(json.dumps(res, ensure_ascii=False, indent=2))
                     elif args.test_exchange:
                         test_binance_connection(run_cfg)
                     else:
                         run_once(run_cfg, status_only=args.status)
-                    if not args.status and not args.test_exchange and not args.intraday_guard:
+                    if not args.status and not args.test_exchange and not args.intraday_guard and not args.reconcile:
                         st = load_or_init_state(cfg)
                         _record_health(True, report_day=st.last_processed_day, proxy_used=f'{stage_name} ({proxy_url})')
                     break
             except Exception as exc:
-                msg = str(exc)
-                is_net_or_451 = any(k in msg for k in ('451', 'ProxyError', 'ReadTimeout', 'ConnectTimeout', 'ConnectionError', '403', '专属代理启动失败', 'timed out'))
+                msg = f'{type(exc).__name__}: {exc}'
+                is_net_or_451 = any(k in msg for k in (
+                    '451', 'ProxyError', 'ReadTimeout', 'ConnectTimeout', 'ConnectionError',
+                    'Connection aborted', 'ConnectionReset', 'RemoteDisconnected', '10054',
+                    'SSLError', '403', '专属代理启动失败', 'timed out',
+                ))
                 if idx + 1 < len(stages) and is_net_or_451:
                     next_name = stages[idx + 1][0]
                     print(f'[容灾切换] {stage_name} 异常 ({msg[:120]})，自动切换至 {next_name} 重试…')
                     continue
                 raise
     except Exception as exc:
-        if not args.status and not args.test_exchange and not args.intraday_guard:
+        if not args.status and not args.test_exchange and not args.intraday_guard and not args.reconcile:
             h = _record_health(False, error=str(exc))
             _send_failure_alert(cfg, str(exc), h['consecutive_failures'])
         raise

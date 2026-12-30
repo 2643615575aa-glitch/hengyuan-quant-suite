@@ -335,5 +335,50 @@ class TestV38Engine(unittest.TestCase):
         self.assertEqual(views2_ok['POPMARTBUSDT'].action, 'ADD')
 
 
+    def test_reconcile_handles_fee_dust_and_catches_manual_sell(self):
+        """借鉴 NautilusTrader 对账：自动容忍币安 0.1% 基础币手续费尾差，精准捕获人工卖出与现金不足。"""
+        from reconcile import reconcile_portfolio
+
+        class DummyCli:
+            def __init__(self, bals):
+                self._bals = bals
+            def get_free_balances(self):
+                return self._bals
+            def get_symbol_filters(self, sym):
+                return {'baseAsset': sym[:-4], 'stepSize': 0.001, 'minQty': 0.001}
+            def get_price(self, sym):
+                return 870.0 if sym == 'ZECUSDT' else 50000.0
+
+        cfg = Config(symbols=('ZECUSDT', 'BTCUSDT'))
+        st = PortfolioState(
+            cash=431.95,
+            coins={
+                'ZECUSDT': CoinState(qty=0.078, stop=653.89, ref=872.5, entry_price=872.5),
+                'BTCUSDT': CoinState(qty=0.0, ref=48000.0),
+            },
+        )
+        # 1) 币安按基础币扣 0.1% 手续费（0.078 -> 0.077922），应判完全一致
+        r_ok = reconcile_portfolio(DummyCli({'USDT': 431.95, 'ZEC': 0.077922, 'BTC': 0.0}), st, cfg, save=False)
+        self.assertTrue(r_ok['ok'])
+        self.assertFalse(r_ok['has_critical'])
+        self.assertEqual(r_ok['blocked_symbols'], [])
+
+        # 2) 用户在手机 App 手动卖光了 ZEC -> 严重差异并拦截 ZECUSDT
+        r_miss = reconcile_portfolio(DummyCli({'USDT': 499.0, 'ZEC': 0.0, 'BTC': 0.0}), st, cfg, save=False)
+        self.assertFalse(r_miss['ok'])
+        self.assertTrue(r_miss['has_critical'])
+        self.assertEqual(r_miss['blocked_symbols'], ['ZECUSDT'])
+
+        # 3) 币安活期理财自动申购把 ZEC 划转成 LDZEC -> 精准诊断 swept_to_earn
+        r_earn = reconcile_portfolio(DummyCli({'USDT': 431.95, 'ZEC': 0.0, 'LDZEC': 0.07523, 'BTC': 0.0}), st, cfg, save=False)
+        self.assertFalse(r_earn['ok'])
+        self.assertTrue(any(i['code'] == 'swept_to_earn' for i in r_earn['issues']))
+
+        # 4) 用户在手机 App 转走 100U 导致现金短缺 -> 严重差异 cash_shortage
+        r_cash = reconcile_portfolio(DummyCli({'USDT': 330.0, 'ZEC': 0.078, 'BTC': 0.0}), st, cfg, save=False)
+        self.assertFalse(r_cash['ok'])
+        self.assertTrue(any(i['code'] == 'cash_shortage' for i in r_cash['issues']))
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

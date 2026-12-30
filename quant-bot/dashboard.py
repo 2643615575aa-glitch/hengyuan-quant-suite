@@ -26,6 +26,7 @@ from dedicated_proxy import BACKUP_NODE_CONFIG, NODE_CONFIG, dedicated_binance_p
 from gate_client import GateSpotClient
 from intraday_guard import load_guard_status, save_guard_status
 from market_data import get_daily_bars_and_spot
+from reconcile import load_reconcile_status
 from strategy_v31 import compute_indicators
 from strategy_v36 import (
     ENTRY_K,
@@ -501,6 +502,9 @@ def build_payload(force_refresh: bool = False) -> dict:
                 health_alert = f"实盘巡检已停更 {lag_days - 1} 天（最后成功处理日线：{st.last_processed_day}），请检查运行日志与代理节点！"
         except Exception:
             pass
+    recon_status = load_reconcile_status()
+    if not health_alert and recon_status.get('has_critical'):
+        health_alert = f"交易所实盘对账告警（{recon_status.get('checked_at', '')}）：{recon_status.get('summary', '')}"
     if not health_alert and not health_info and log_tail:
         exit_lines = [ln for ln in log_tail.splitlines() if 'Exit code:' in ln]
         if exit_lines and 'Exit code: 0' not in exit_lines[-1]:
@@ -554,6 +558,7 @@ def build_payload(force_refresh: bool = False) -> dict:
         health_info=health_info,
         pool_health=_compute_pool_health(snap, raw_trades),
         intraday_guard=load_guard_status(),
+        reconcile=recon_status,
     )
 
 
