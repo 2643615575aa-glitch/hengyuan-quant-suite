@@ -225,32 +225,68 @@ def _intraday_guard_loop():
         time.sleep(900)
 
 
+def _ordered_proxy_stages(cfg: Config):
+    """三层代理容灾清单：优先使用最近一次实盘巡检成功的节点，避免死等已失效主节点。"""
+    stages = []
+    prefer_backup = False
+    if HEALTH_PATH.exists():
+        try:
+            h = json.loads(HEALTH_PATH.read_text(encoding='utf-8'))
+            if '备用' in (h.get('proxy_used') or ''):
+                prefer_backup = True
+        except Exception:
+            pass
+    if prefer_backup:
+        if BACKUP_NODE_CONFIG.exists():
+            stages.append(BACKUP_NODE_CONFIG)
+        if NODE_CONFIG.exists():
+            stages.append(NODE_CONFIG)
+    else:
+        if NODE_CONFIG.exists():
+            stages.append(NODE_CONFIG)
+        if BACKUP_NODE_CONFIG.exists():
+            stages.append(BACKUP_NODE_CONFIG)
+    stages.append(None)
+    return stages
+
+
 def _fetch_live_snapshot(cfg: Config) -> dict:
-    """只读拉取币安最新行情与指标并缓存到 web_snapshot.json（不改 state_v36.json，不下单）。"""
+    """只读拉取币安最新行情与指标并缓存到 web_snapshot.json（支持三层节点自动容灾，不改 state_v36.json，不下单）。"""
     syms = list(cfg.symbols)
     st = (PortfolioState.from_dict(json.loads(STATE_PATH.read_text(encoding='utf-8')))
           if STATE_PATH.exists() else PortfolioState(cash=cfg.initial_capital_usdt))
 
-    bars_map, spot_map, sources = {}, {}, set()
-    with dedicated_binance_proxy(cfg.https_proxy) as proxy_url:
-        run_cfg = replace(cfg, https_proxy=proxy_url)
-        cli = (
-            GateSpotClient(run_cfg.gate_base_url, run_cfg.gate_api_key, run_cfg.gate_api_secret, run_cfg.https_proxy, account=run_cfg.gate_account)
-            if run_cfg.exchange == 'gate'
-            else BinanceSpotClient(run_cfg.binance_base_url, run_cfg.api_key, run_cfg.api_secret, run_cfg.https_proxy)
-        )
-        for s in syms:
-            bars, spot, src = get_daily_bars_and_spot(cli, s, allow_fallback=not run_cfg.is_live_armed)
-            bars_map[s] = bars
-            spot_map[s] = spot
-            sources.add(src)
-        real_usdt = None
-        if run_cfg.active_api_key and run_cfg.active_api_secret:
-            try:
-                bal = cli.get_free_balances()
-                real_usdt = bal.get('USDT', 0.0)
-            except Exception:
-                real_usdt = None
+    bars_map, spot_map, sources, real_usdt = {}, {}, set(), None
+    last_exc = None
+    for cfg_path in _ordered_proxy_stages(cfg):
+        ctx = dedicated_binance_proxy(cfg.https_proxy, config_path=cfg_path) if cfg_path else nullcontext(cfg.https_proxy)
+        try:
+            bars_map, spot_map, sources, real_usdt = {}, {}, set(), None
+            with ctx as proxy_url:
+                run_cfg = replace(cfg, https_proxy=proxy_url)
+                cli = (
+                    GateSpotClient(run_cfg.gate_base_url, run_cfg.gate_api_key, run_cfg.gate_api_secret, run_cfg.https_proxy, account=run_cfg.gate_account)
+                    if run_cfg.exchange == 'gate'
+                    else BinanceSpotClient(run_cfg.binance_base_url, run_cfg.api_key, run_cfg.api_secret, run_cfg.https_proxy)
+                )
+                for s in syms:
+                    bars, spot, src = get_daily_bars_and_spot(cli, s, allow_fallback=not run_cfg.is_live_armed)
+                    bars_map[s] = bars
+                    spot_map[s] = spot
+                    sources.add(src)
+                if run_cfg.active_api_key and run_cfg.active_api_secret:
+                    try:
+                        bal = cli.get_free_balances()
+                        real_usdt = bal.get('USDT', 0.0)
+                    except Exception:
+                        real_usdt = None
+            last_exc = None
+            break
+        except Exception as exc:
+            last_exc = exc
+            continue
+    if last_exc is not None:
+        raise last_exc
 
     common_days = sorted(set.intersection(*({b[0] for b in bars_map[s]} for s in syms)))
     latest_day = common_days[-1]
@@ -389,8 +425,11 @@ def build_payload(force_refresh: bool = False) -> dict:
                 or (st.last_processed_day and snap.get('latest_bar_day', '') < st.last_processed_day)
             )
             if stale:
-                with _LOCK:
-                    snap = _fetch_live_snapshot(cfg)
+                try:
+                    with _LOCK:
+                        snap = _fetch_live_snapshot(cfg)
+                except Exception:
+                    pass  # 全部节点临时不可用时降级展示缓存快照（仍叠加最新持仓），绝不卡死网页
         except Exception:
             with _LOCK:
                 snap = _fetch_live_snapshot(cfg)
