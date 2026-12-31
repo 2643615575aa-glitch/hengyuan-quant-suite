@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, urlparse
 from backtest_lab import check_holdings_signals, run_backtest_query
 from binance_client import BinanceSpotClient
 from config import BOT_DIR, Config
-from dedicated_proxy import BACKUP_NODE_CONFIG, NODE_CONFIG, dedicated_binance_proxy
+from dedicated_proxy import BACKUP_NODE_CONFIG, NODE_CONFIG, dedicated_binance_proxy, ordered_proxy_stages
 from gate_client import GateSpotClient
 from intraday_guard import load_guard_status, save_guard_status
 from market_data import get_daily_bars_and_spot
@@ -202,12 +202,7 @@ def _intraday_guard_loop():
             if not held:
                 save_guard_status(monitored_positions=0, triggered=[])
             else:
-                stages = []
-                if NODE_CONFIG.exists():
-                    stages.append(NODE_CONFIG)
-                if BACKUP_NODE_CONFIG.exists():
-                    stages.append(BACKUP_NODE_CONFIG)
-                stages.append(None)
+                stages = [p for _, p in ordered_proxy_stages(cfg.https_proxy)]
                 for cfg_path in stages:
                     ctx = dedicated_binance_proxy(cfg.https_proxy, config_path=cfg_path) if cfg_path else nullcontext(cfg.https_proxy)
                     try:
@@ -226,28 +221,31 @@ def _intraday_guard_loop():
 
 
 def _ordered_proxy_stages(cfg: Config):
-    """三层代理容灾清单：优先使用最近一次实盘巡检成功的节点，避免死等已失效主节点。"""
-    stages = []
-    prefer_backup = False
-    if HEALTH_PATH.exists():
+    """三层代理容灾清单：复用 dedicated_proxy.ordered_proxy_stages，优先使用最近成功的健康节点。"""
+    return [p for _, p in ordered_proxy_stages(cfg.https_proxy)]
+
+
+def _snapshot_refresh_loop():
+    """后台静默行情预刷新线程：每 30 分钟更新一次 web_snapshot.json，保证随时打开网页都秒开不等待。"""
+    time.sleep(20)
+    while True:
         try:
-            h = json.loads(HEALTH_PATH.read_text(encoding='utf-8'))
-            if '备用' in (h.get('proxy_used') or ''):
-                prefer_backup = True
+            cfg = Config.from_env(reload_env=True)
+            need = True
+            if SNAPSHOT_CACHE.exists():
+                age = time.time() - SNAPSHOT_CACHE.stat().st_mtime
+                try:
+                    snap = json.loads(SNAPSHOT_CACHE.read_text(encoding='utf-8'))
+                    if age < 1500 and snap.get('fetched_day') == _today_bjt():
+                        need = False
+                except Exception:
+                    need = True
+            if need:
+                with _LOCK:
+                    _fetch_live_snapshot(cfg)
         except Exception:
             pass
-    if prefer_backup:
-        if BACKUP_NODE_CONFIG.exists():
-            stages.append(BACKUP_NODE_CONFIG)
-        if NODE_CONFIG.exists():
-            stages.append(NODE_CONFIG)
-    else:
-        if NODE_CONFIG.exists():
-            stages.append(NODE_CONFIG)
-        if BACKUP_NODE_CONFIG.exists():
-            stages.append(BACKUP_NODE_CONFIG)
-    stages.append(None)
-    return stages
+        time.sleep(1800)
 
 
 def _fetch_live_snapshot(cfg: Config) -> dict:
@@ -678,7 +676,8 @@ def main():
     srv = ThreadingHTTPServer((args.host, args.port), DashboardHandler)
     cfg = Config.from_env()
     threading.Thread(target=_intraday_guard_loop, daemon=True).start()
-    print(f'{cfg.strategy_version} 监控面板已启动（含盘中黑天鹅守卫）: http://{args.host}:{args.port}', flush=True)
+    threading.Thread(target=_snapshot_refresh_loop, daemon=True).start()
+    print(f'{cfg.strategy_version} 监控面板已启动（含盘中黑天鹅守卫 + 后台行情预刷新）: http://{args.host}:{args.port}', flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

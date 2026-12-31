@@ -131,18 +131,29 @@ def sync():
    logging.info(msg+' quotes=%s',len(good))
  except Exception:logging.exception('sync')
  finally:busy.release()
+_brief_fail_day=''
+_brief_fail_cnt=0
 def _maybe_send_daily_brief(t):
- """每日 08:15（北京时间）自动推送一次精简晨报（防重复文件记录当日日期）。"""
+ """每日 08:15（北京时间）自动推送一次精简晨报：仅在真正投递成功后写当日标记，遇网络抖动自动重试（最多 3 次）。"""
+ global _brief_fail_day,_brief_fail_cnt
  if t.hour<8 or (t.hour==8 and t.minute<15):return
  flag=data/'last_brief_day.txt'
  today_s=str(t.date())
  if flag.exists() and flag.read_text(encoding='utf8').strip()==today_s:return
+ if _brief_fail_day!=today_s:_brief_fail_day=today_s;_brief_fail_cnt=0
+ if _brief_fail_cnt>=3:return
  try:
   with connection() as c:_,b,_=read(c)
   res=cockpit.send_morning_brief(b)
-  flag.write_text(today_s,encoding='utf8')
-  logging.info('morning_brief sent=%s err=%s',res.get('sent'),res.get('errors'))
- except Exception:logging.exception('morning_brief')
+  if res.get('sent'):
+   flag.write_text(today_s,encoding='utf8')
+   _brief_fail_cnt=0
+  else:
+   _brief_fail_cnt+=1
+  logging.info('morning_brief sent=%s err=%s try=%s',res.get('sent'),res.get('errors'),_brief_fail_cnt)
+ except Exception:
+  _brief_fail_cnt+=1
+  logging.exception('morning_brief')
 def worker():
  prev=None
  while True:
@@ -218,13 +229,13 @@ class Handler(BaseHTTPRequestHandler):
     qstr=self.path.split('?',1)[1] if '?' in self.path else ''
     r=requests.get(f'http://127.0.0.1:8787/api/backtest?{qstr}',timeout=(3,60))
     return self.reply(r.json(),r.status_code)
-   except Exception:return self.reply({'error':'本机 V3.6 量化回测服务未启动（127.0.0.1:8787）'},503)
+   except Exception:return self.reply({'error':'本机量化回测服务未启动（127.0.0.1:8787）'},503)
   if self.path in ('/quant','/quant_refresh'):
    try:
     ep='refresh' if self.path=='/quant_refresh' else 'dashboard'
     r=requests.get(f'http://127.0.0.1:8787/api/{ep}',timeout=(3,30))
     return self.reply(r.json(),r.status_code)
-   except Exception:return self.reply({'error':'本机 V3.6 量化监控服务未启动（127.0.0.1:8787）'},503)
+   except Exception:return self.reply({'error':'本机量化监控服务未启动（127.0.0.1:8787）'},503)
   if self.path=='/state':
    with connection() as c:r,b,m=read(c)
    return self.reply(dict(rev=r,book=b,positions=ledger.derived(b),msg=m,busy=busy.locked()))

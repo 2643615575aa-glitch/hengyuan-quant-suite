@@ -16,7 +16,7 @@ from pathlib import Path
 
 from binance_client import BinanceSpotClient
 from config import BOT_DIR, Config
-from dedicated_proxy import BACKUP_NODE_CONFIG, NODE_CONFIG, dedicated_binance_proxy
+from dedicated_proxy import BACKUP_NODE_CONFIG, NODE_CONFIG, dedicated_binance_proxy, ordered_proxy_stages
 from gate_client import GateSpotClient
 from intraday_guard import evaluate_intraday_emergency, save_guard_status
 from market_data import get_daily_bars_and_spot
@@ -184,7 +184,17 @@ def execute_live(client: BinanceSpotClient, st: PortfolioState, sells, buys, cfg
                     if spend < min_n:
                         skips.append((day, s, 'single_pos_cap'))
                         continue
-            if spend < min_n or spend * (1.0 - width) * (1.0 - EXIT_BUFFER) < flt['minNotional']:
+            if spend < min_n:
+                skips.append((day, s, 'entry_floor'))
+                continue
+            # 退出金额安全检查：首次建仓按本单金额核算；盈利扩仓合并已有持仓市值核算，避免误拦截有效二次扩仓
+            existing_val = 0.0
+            if is_add and s in st.coins and st.coins[s].qty > 0:
+                try:
+                    existing_val = st.coins[s].qty * client.get_price(s)
+                except Exception:
+                    existing_val = st.coins[s].entry_cost
+            if (existing_val + spend) * (1.0 - width) * (1.0 - EXIT_BUFFER) < flt['minNotional']:
                 skips.append((day, s, 'entry_floor'))
                 continue
             add_step = int(meta.get('add_step', 1)) if is_add else 0
@@ -199,18 +209,25 @@ def execute_live(client: BinanceSpotClient, st: PortfolioState, sells, buys, cfg
             if exec_qty <= 0 or spent <= 0:
                 skips.append((day, s, 'buy_zero_fill'))
                 continue
+            # 精确扣除币安按基础币种收取的现货手续费，使本地账本持仓数量与交易所真实可用余额零漂移
+            base_fee = sum(
+                float(f.get('commission', 0.0))
+                for f in (resp.get('fills') or [])
+                if (f.get('commissionAsset') or '').upper() == (flt.get('baseAsset') or '').upper()
+            )
+            net_qty = max(0.0, exec_qty - base_fee) if base_fee < exec_qty else exec_qty
             avg_px = spent / exec_qty
             st.cash = max(0.0, st.cash - spent)
             avail_usdt = max(0.0, avail_usdt - spent)
             cs = st.coins[s]
             if is_add:
-                cs.qty += exec_qty
+                cs.qty += net_qty
                 cs.entry_cost += spent
                 cs.adds_done = add_step
                 cs.stop = max(cs.stop, avg_px * (1.0 - width))
                 side_lbl = 'LIVE_ADD'
             else:
-                cs.qty = exec_qty
+                cs.qty = net_qty
                 cs.stop = avg_px * (1.0 - width)
                 cs.retry = False
                 cs.entry_day = day
@@ -596,16 +613,8 @@ def main():
         return
 
     try:
-        # 三层容灾：主专属节点(日本 10818) -> 独立备用节点(香港 10819) -> 本机代理(10808)
-        stages = []
-        if NODE_CONFIG.exists():
-            stages.append(('主专属节点', NODE_CONFIG))
-        if BACKUP_NODE_CONFIG.exists():
-            stages.append(('备用专属节点', BACKUP_NODE_CONFIG))
-        if cfg.https_proxy:
-            stages.append(('本机代理', None))
-        if not stages:
-            stages.append(('默认直连', None))
+        # 三层容灾：自动优先使用最近一次成功的健康节点（日本 10818 / 香港 10819 / 本机代理）
+        stages = ordered_proxy_stages(cfg.https_proxy)
 
         for idx, (stage_name, cfg_path) in enumerate(stages):
             ctx = (

@@ -380,5 +380,37 @@ class TestV38Engine(unittest.TestCase):
         self.assertTrue(any(i['code'] == 'cash_shortage' for i in r_cash['issues']))
 
 
+    def test_execute_live_add_exit_floor_uses_combined_position_and_deducts_base_fee(self):
+        """盈利扩仓检查退出下限时应合并已有持仓市值（避免误拦截 15U 二扩），并扣减币安基础币手续费防漂移。"""
+        class DummyClient:
+            def get_free_balances(self):
+                return {'USDT': 400.0}
+            def get_symbol_filters(self, sym):
+                return {'baseAsset': 'ZEC', 'quoteAsset': 'USDT', 'stepSize': 0.001, 'minQty': 0.001, 'minNotional': 10.0}
+            def get_price(self, sym):
+                return 1000.0
+            def market_buy_usdt(self, sym, usdt_amount, client_order_id, test_only=False):
+                return {
+                    'executedQty': '0.015',
+                    'cummulativeQuoteQty': str(usdt_amount),
+                    'fills': [{'commission': '0.000015', 'commissionAsset': 'ZEC'}],
+                }
+
+        cfg = Config(symbols=('ZECUSDT',), max_slots=4, crypto_cap=1, max_single_order_usdt=160.0, max_single_pos_ratio=0.40)
+        # 已有 0.08 ZEC (市值 $80)，二扩 $15 且 width=0.28（若只看 $15 会得 15*0.72*0.9=9.72 < 10 被误杀；合并后 $95 远高于 $10）
+        st = PortfolioState(
+            cash=400.0,
+            coins={'ZECUSDT': CoinState(qty=0.08, stop=700.0, ref=1000.0, entry_price=870.0, entry_cost=70.0, adds_done=1)},
+        )
+        fills, skips = execute_live(
+            DummyClient(), st, [],
+            [('ZECUSDT', 15.0, 0.28, 1.2, {'is_add': True, 'add_step': 2, 'atr': 70.0, 'target_budget': 68.0})],
+            cfg, '2026-12-31',
+        )
+        self.assertEqual(len(fills), 1)
+        self.assertEqual(skips, [])
+        self.assertAlmostEqual(st.coins['ZECUSDT'].qty, 0.08 + 0.015 - 0.000015, places=6)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
