@@ -778,6 +778,14 @@ function render(d) {
       footTxt = c.reason.length > 18 ? c.reason.slice(0, 18) + '…' : c.reason;
     }
 
+    const addDone = Number(c.adds_done || 0);
+    const nextAdd = c.next_add_price;
+    const addNeed = (nextAdd && c.spot > 0) ? (nextAdd / c.spot - 1) : null;
+    const addRow = c.qty > 0 ? `<div class="kv-row">
+          <span class="kv-k">${nextAdd ? '第 ' + (addDone + 1) + ' 次加仓价' : '盈利扩仓进度'}</span>
+          <span class="kv-v num ${nextAdd && c.spot >= nextAdd ? 'pos' : ''}">${nextAdd ? '$' + fmtPx(nextAdd) + ' (' + (c.spot >= nextAdd ? '已达·待08:10' : fmtPct(addNeed, true, 1)) + ')' : '已扩满 (' + addDone + '/2)'}</span>
+        </div>` : '';
+
     return `<div class="coin-card ${c.qty > 0 ? 'holding' : ''}">
       <div class="cc-head">
         <div>
@@ -800,6 +808,7 @@ function render(d) {
           <span class="kv-k">算法可买价</span>
           <span class="kv-v num ${c.qty > 0 ? 'pos' : ''}">${c.qty > 0 ? '已持仓 ($' + fmtPx(c.entry_price) + '入)' : '$' + fmtPx(c.buy_trigger) + ' (' + fmtPct(c.need_pct, true, 0) + ')'}</span>
         </div>
+        ${addRow}
         <div class="kv-row">
           <span class="kv-k">${c.qty > 0 ? '算法卖出价' : '买入后止损卖'}</span>
           <span class="kv-v num ${c.qty > 0 ? 'warn' : (c.vol_blocked ? 'warn' : '')}">$${fmtPx(sellPx)} (${fmtPct(c.sell_drop_pct, true, 0)})</span>
