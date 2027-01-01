@@ -153,7 +153,7 @@ def proxy(path):
    _save_sessions()
   return {'list':[[k==cur,*devices.get(k,['',''])] for k,v in list(sessions.items()) if v>time.time()]}
 
- if path not in (['save','sync','ocr','restorePreview','ai_parse','ai_review','send_brief'] if request.method=='POST' else ['','extras','manifest.webmanifest','icon.png','sw.js','state','excel','quarterly','news','factors','quant','quant_refresh','quant_backtest','cockpit','morning_brief']):abort(404)
+ if path not in (['save','sync','ocr','restorePreview','ai_parse','ai_review','send_brief','quant_cashflow'] if request.method=='POST' else ['','extras','manifest.webmanifest','icon.png','sw.js','state','excel','quarterly','news','factors','quant','quant_refresh','quant_backtest','cockpit','morning_brief']):abort(404)
  if request.method=='POST' and not request.is_json:abort(415)
  qs=('?'+request.query_string.decode('utf-8')) if request.query_string else ''
  try:r=requests.request(request.method,origin+'/'+path+qs,data=request.get_data(),headers={'Content-Type':'application/json','Origin':origin},timeout=60,allow_redirects=False)

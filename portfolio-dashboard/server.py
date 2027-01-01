@@ -251,6 +251,14 @@ class Handler(BaseHTTPRequestHandler):
    except Exception as e:
     logging.exception('send_brief')
     return self.reply({'ok':False,'error':f'晨报发送失败：{e}'},500)
+  if self.path=='/quant_cashflow':
+   try:
+    size=int(self.headers.get('Content-Length') or 0);assert 0<size<65536
+    raw=self.rfile.read(size)
+    r=requests.post('http://127.0.0.1:8787/api/cashflow',data=raw,headers={'Content-Type':'application/json'},timeout=(3,15))
+    return self.reply(r.json(),r.status_code)
+   except Exception as e:
+    return self.reply({'ok':False,'error':f'量化出入金登记失败：{e}'},503)
   if self.path in ['/restorePreview','/ocr','/ai_parse','/ai_review']:
    try:
     size=int(self.headers['Content-Length']);assert 0<size<16000000

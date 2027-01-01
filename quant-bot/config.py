@@ -76,6 +76,7 @@ class Config:
 
     initial_capital_usdt: float = 10000.0
     max_single_order_usdt: float = 1500.0
+    max_single_order_ratio: float = 0.32  # 按已落袋资金（净投入+已实现盈亏，不含未平仓浮盈）自动浮动单笔上限；<=0 时回退固定 max_single_order_usdt
     max_portfolio_drawdown: float = 0.35
     data_stale_max_days: int = 2
 
@@ -115,6 +116,13 @@ class Config:
     def binance_base_url(self) -> str:
         return 'https://testnet.binance.vision' if self.binance_testnet else 'https://api.binance.com'
 
+    def effective_max_single_order(self, state) -> float:
+        """动态单笔上限：默认按「已落袋资金基数 × 32%」计算（含出入金与已清仓落袋盈亏，不计未平仓浮盈）。"""
+        if self.max_single_order_ratio and self.max_single_order_ratio > 0 and state is not None:
+            rc = state.realized_capital() if hasattr(state, 'realized_capital') else float(getattr(state, 'cash', 0.0))
+            return round(max(0.0, rc) * self.max_single_order_ratio, 2)
+        return float(self.max_single_order_usdt)
+
     @property
     def gate_base_url(self) -> str:
         return 'https://api.gateio.ws'
@@ -151,6 +159,7 @@ class Config:
             https_proxy=os.environ.get('HTTPS_PROXY', '').strip(),
             initial_capital_usdt=_float('INITIAL_CAPITAL_USDT', 10000.0),
             max_single_order_usdt=_float('MAX_SINGLE_ORDER_USDT', 1500.0),
+            max_single_order_ratio=_float('MAX_SINGLE_ORDER_RATIO', 0.32),
             max_portfolio_drawdown=_float('MAX_PORTFOLIO_DRAWDOWN', 0.35),
             webhook_url=os.environ.get('WEBHOOK_URL', '').strip(),
             telegram_bot_token=os.environ.get('TELEGRAM_BOT_TOKEN', '').strip(),

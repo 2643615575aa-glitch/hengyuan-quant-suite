@@ -49,6 +49,30 @@ class PortfolioState:
     last_processed_day: str = ''
     peak_equity: float = 0.0
     created_utc: str = ''
+    # 基金份额净值法（出入金不失真）：单位净值 = 总资产 / shares；纯盈亏 = 总资产 - net_deposited
+    shares: float = 0.0
+    net_deposited: float = 0.0
+    peak_nav: float = 1.0
+
+    def ensure_fund_fields(self, initial_capital: float):
+        """兼容旧版 state_v36.json：自动补齐初始份额、累计净投入本金与净值峰值。"""
+        base = float(initial_capital or self.cash or 500.0)
+        if self.shares <= 0:
+            self.shares = base
+        if self.net_deposited <= 0:
+            self.net_deposited = base
+        if self.peak_nav <= 0:
+            self.peak_nav = max(1.0, (self.peak_equity / self.shares) if (self.shares > 0 and self.peak_equity > 0) else 1.0)
+        elif self.peak_equity > 0 and self.shares > 0:
+            self.peak_nav = max(self.peak_nav, self.peak_equity / self.shares) if self.net_deposited == self.shares else self.peak_nav
+
+    def realized_capital(self) -> float:
+        """已落袋资金基数 = 现金 + 持仓成本（即净投入本金 + 已实现净盈亏，严格不计未平仓浮盈）。"""
+        cost_sum = 0.0
+        for cs in self.coins.values():
+            if cs.qty > 0:
+                cost_sum += cs.entry_cost if cs.entry_cost > 0 else (cs.qty * cs.entry_price)
+        return max(0.0, float(self.cash) + cost_sum)
 
     def to_dict(self):
         d = asdict(self)
@@ -57,8 +81,16 @@ class PortfolioState:
     @classmethod
     def from_dict(cls, d):
         coins = {k: CoinState(**v) for k, v in d['coins'].items()}
-        return cls(cash=d['cash'], coins=coins, last_processed_day=d.get('last_processed_day', ''),
-                   peak_equity=d.get('peak_equity', 0.0), created_utc=d.get('created_utc', ''))
+        return cls(
+            cash=d['cash'],
+            coins=coins,
+            last_processed_day=d.get('last_processed_day', ''),
+            peak_equity=d.get('peak_equity', 0.0),
+            created_utc=d.get('created_utc', ''),
+            shares=float(d.get('shares', 0.0) or 0.0),
+            net_deposited=float(d.get('net_deposited', 0.0) or 0.0),
+            peak_nav=float(d.get('peak_nav', 1.0) or 1.0),
+        )
 
 
 # ---------- 数学工具（与 v35/v36 研究代码一致） ----------

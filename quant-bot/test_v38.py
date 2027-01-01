@@ -411,6 +411,104 @@ class TestV38Engine(unittest.TestCase):
         self.assertEqual(skips, [])
         self.assertAlmostEqual(st.coins['ZECUSDT'].qty, 0.08 + 0.015 - 0.000015, places=6)
 
+    def test_fund_nav_cashflow_invariance_and_withdrawal_guard(self):
+        """基金份额净值法：加钱/提现前后 unit_nav 与 net_pnl 严格零跳变；超额提现拦截；旧 CSV 曲线回推无失真。"""
+        from cashflow import apply_cashflow_to_state, enrich_equity_history
+
+        cfg = Config(symbols=('BTCUSDT',), initial_capital_usdt=500.0, max_single_order_ratio=0.32)
+        # 初始 500U：现金 400 + 持仓成本 100（现价翻倍市值 200 -> 总资产 600，净值 1.20，纯赚 +100U）
+        st = PortfolioState(
+            cash=400.0,
+            coins={'BTCUSDT': CoinState(qty=1.0, stop=140.0, ref=200.0, entry_price=100.0, entry_cost=100.0)},
+        )
+        spots = {'BTCUSDT': 200.0}
+
+        # 1) 盈利 20% 后追加入金 +500U -> 单位净值严守 1.2000，纯收益严守 +100U，单笔上限按已落袋 1000U × 32% = 320U
+        rec_in = apply_cashflow_to_state(st, cfg, 500.0, spot_map=spots, note='追加本金', day_str='2027-01-02')
+        self.assertAlmostEqual(rec_in['nav_before'], 1.2, places=6)
+        self.assertAlmostEqual(rec_in['unit_nav_after'], 1.2, places=6)
+        self.assertAlmostEqual(rec_in['net_pnl_after'], 100.0, places=2)
+        self.assertAlmostEqual(st.net_deposited, 1000.0, places=2)
+        self.assertAlmostEqual(st.realized_capital(), 1000.0, places=2)
+        self.assertAlmostEqual(rec_in['max_order_after'], 320.0, places=2)
+
+        # 2) 再提现 -200U -> 单位净值仍严守 1.2000，纯收益仍 +100U，单笔上限回落到 800 × 32% = 256U
+        rec_out = apply_cashflow_to_state(st, cfg, -200.0, spot_map=spots, note='部分提现', day_str='2027-01-03')
+        self.assertAlmostEqual(rec_out['unit_nav_after'], 1.2, places=6)
+        self.assertAlmostEqual(rec_out['net_pnl_after'], 100.0, places=2)
+        self.assertAlmostEqual(st.net_deposited, 800.0, places=2)
+        self.assertAlmostEqual(rec_out['max_order_after'], 256.0, places=2)
+
+        # 3) 超出当前账本可用现金 (700U) 提现必须报错拦截
+        with self.assertRaises(ValueError):
+            apply_cashflow_to_state(st, cfg, -750.0, spot_map=spots)
+
+        # 4) 验证历史净值序列回推：入金当日总资产从 600 跳到 1100，但 TWR 严守 +20.0%、净盈亏严守 +100U
+        hist = enrich_equity_history(
+            equity_rows=[
+                {'day': '2027-01-01', 'equity_usdt': '600.0', 'cash_usdt': '400.0'},
+                {'day': '2027-01-02', 'equity_usdt': '1100.0', 'cash_usdt': '900.0'},
+            ],
+            cashflows=[rec_in],
+            init_cap=500.0,
+            st=st,
+            total_eq=900.0,
+            pos_val=200.0,
+            today_bjt='2027-01-03',
+        )
+        self.assertAlmostEqual(hist[0]['twr_return'], 0.20, places=4)
+        self.assertAlmostEqual(hist[1]['twr_return'], 0.20, places=4)
+        self.assertAlmostEqual(hist[1]['net_pnl'], 100.0, places=2)
+        self.assertAlmostEqual(hist[2]['twr_return'], 0.20, places=4)
+        self.assertAlmostEqual(hist[2]['net_pnl'], 100.0, places=2)
+
+    def test_dynamic_32pct_order_cap_realized_capital_only(self):
+        """动态 32% 单笔上限严格绑定已落袋资金：未平仓浮盈不计入，清仓落袋后立即放大并在实盘下单中生效。"""
+        class DummyClient:
+            def __init__(self):
+                self.orders = []
+            def get_free_balances(self):
+                return {'USDT': 1500.0}
+            def get_symbol_filters(self, sym):
+                return {'baseAsset': 'BTC', 'quoteAsset': 'USDT', 'stepSize': 0.0001, 'minQty': 0.0001, 'minNotional': 10.0}
+            def get_price(self, sym):
+                return 100.0
+            def market_buy_usdt(self, sym, usdt_amount, client_order_id, test_only=False):
+                self.orders.append(usdt_amount)
+                return {'executedQty': str(usdt_amount / 100.0), 'cummulativeQuoteQty': str(usdt_amount)}
+
+        cfg = Config(
+            symbols=('BTCUSDT',), max_slots=4, crypto_cap=1,
+            initial_capital_usdt=1000.0, max_single_order_usdt=160.0,
+            max_single_order_ratio=0.32, max_single_pos_ratio=0.40,
+        )
+        # 场景 A：1000U 本金（现金 500 + 持仓成本 500），即使现价涨一倍带来 +500U 浮盈，未清仓前单笔上限仍是 1000 × 32% = 320U
+        st = PortfolioState(
+            cash=500.0,
+            shares=1000.0,
+            net_deposited=1000.0,
+            coins={'BTCUSDT': CoinState(qty=5.0, stop=140.0, ref=200.0, entry_price=100.0, entry_cost=500.0)},
+        )
+        self.assertAlmostEqual(st.realized_capital(), 1000.0, places=2)
+        self.assertAlmostEqual(cfg.effective_max_single_order(st), 320.0, places=2)
+
+        # 场景 B：清仓卖出落袋 +500U（现金变为 1500，持仓清零）-> 已落袋资金 1500U，单笔上限立即升级为 1500 × 32% = 480U
+        st.cash = 1500.0
+        st.coins['BTCUSDT'] = CoinState(ref=100.0)
+        self.assertAlmostEqual(st.realized_capital(), 1500.0, places=2)
+        self.assertAlmostEqual(cfg.effective_max_single_order(st), 480.0, places=2)
+
+        # 场景 C：实盘 execute_live 发出 600U 买入请求 -> 不再按旧固定 160U 截断，而是精准按动态 480U 上限成交
+        cli = DummyClient()
+        fills, skips = execute_live(
+            cli, st, [],
+            [('BTCUSDT', 600.0, 0.15, 1.0, {'is_add': False, 'add_step': 0, 'atr': 5.0, 'target_budget': 600.0})],
+            cfg, '2027-01-02',
+        )
+        self.assertEqual(len(fills), 1)
+        self.assertEqual(skips, [])
+        self.assertAlmostEqual(cli.orders[0], 480.0, places=2)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

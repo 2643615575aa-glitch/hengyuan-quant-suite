@@ -1,4 +1,4 @@
-<!doctype html><html lang=zh><meta charset=utf-8><meta name="hy-build" content="20270101.1"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="衡远资本"><meta name="theme-color" content="#eaf2f8"><script>addEventListener("beforeinstallprompt",e=>{e.preventDefault();window.hyOffer=e})</script><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon.png"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>衡远资本 · HENGYUAN CAPITAL</title>
+<!doctype html><html lang=zh><meta charset=utf-8><meta name="hy-build" content="20270102.1"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="衡远资本"><meta name="theme-color" content="#eaf2f8"><script>addEventListener("beforeinstallprompt",e=>{e.preventDefault();window.hyOffer=e})</script><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon.png"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>衡远资本 · HENGYUAN CAPITAL</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f5f6fa;color:#182442;font:14px/1.65 "Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}main,nav{width:min(1180px,94%);margin:auto}header,article,dialog{background:white;border:1px solid #e6e9f1}nav,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}nav{min-height:74px;padding:10px 0}strong{font-size:19px}i{display:inline-block;background:#444eef;color:white;padding:3px 10px;border-radius:10px;margin-right:10px;font-style:normal}button,input,select{font:inherit;padding:8px 13px;border:1px solid #dde2ed;border-radius:9px;background:white;color:inherit}button{cursor:pointer}button:hover{border-color:#4955ef;color:#4955ef}.primary,.primary:hover{background:#4854ee;color:white}h1{font-size:25px;margin:0}h2{font-size:16px;margin:0 0 14px}small,p{color:#748099;font-size:13px}main{padding:28px 0}.grid{display:grid;grid-template-columns:1.8fr 1fr;gap:18px;margin:20px 0}article{padding:22px;border-radius:17px;min-width:0;box-shadow:0 4px 14px #15268004}.hero{background:linear-gradient(115deg,#172544,#2b397a);color:white;display:flex;flex-wrap:wrap;gap:20px;align-items:center;margin-top:22px;padding:26px}.hero div{flex:1;min-width:120px}.hero div:first-child{flex:1.8;min-width:210px}.hero small{color:#c3ccef}b{display:block;font:600 20px/1.7 Arial}.hero div:first-child b{font-size:33px}.up{color:#de4756}.down{color:#088969}.hero .up{color:#ff9797}.hero .down{color:#5ce6bd}.tabs{background:#f2f4fa;padding:3px;border-radius:9px}.tabs button{padding:4px 15px;border:none;background:transparent}.tabs .on{background:white;color:#454ded;box-shadow:0 1px 4px #18244220}.ring{width:158px;height:158px;margin:18px auto;border-radius:100%;display:grid;place-items:center}.ring div{background:white;width:122px;height:122px;border-radius:50%;display:grid;place-content:center;text-align:center}.dot{display:inline-block;width:10px;height:10px;border-radius:4px;margin-right:8px}.legend{margin:5px 0}table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:right}td,th{padding:12px;border-bottom:1px solid #edf0f6}th{background:#f6f8fc;font-size:13px;color:#677490}td:first-child,th:first-child{text-align:left}dialog{border-radius:18px;width:min(480px,95%);padding:26px;color:inherit}dialog::backdrop{background:#10193470}label{display:block;margin:12px 0}label input{display:block;width:100%}summary{cursor:pointer;margin:16px 0;color:#4955ce}#bars{height:226px;display:flex;position:relative;gap:1%;margin:16px 0 32px;background:repeating-linear-gradient(#edf0f6 0 1px,transparent 1px 25%)}.slot{flex:1;position:relative;min-width:0}.bar{position:absolute;width:85%;left:7%;border-radius:4px}.slot:hover{background:#4754ee10}.slot small{position:absolute;top:103%;width:100%;text-align:center;font-size:11px;white-space:nowrap}#badge{background:#fff0d8;color:#956218;padding:4px 9px;border-radius:7px;font-size:12px}@media(max-width:850px){.grid{grid-template-columns:1fr}article{padding:14px}.hero{padding:18px}nav button{font-size:12px;padding:6px}.slot small{font-size:9px}}
 </style><style>
@@ -267,7 +267,10 @@ body.masked main>:not(#tools5){visibility:hidden}body.masked main:after{display:
       <h1 class="qd-h1" id="q36_title">我的量化组合</h1>
       <div class="qd-sub" id="q36_sub">切换至本页自动同步本机量化实盘监控…</div>
     </div>
-    <button id="q36_refresh" class="qd-btn">↻ 同步币安现价</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <button id="q36_cfOpen" class="qd-btn" style="background:rgba(255,255,255,.92);color:var(--q-ink);border:1px solid var(--q-line);box-shadow:none">± 出入金登记</button>
+      <button id="q36_refresh" class="qd-btn">↻ 同步币安现价</button>
+    </div>
   </div>
 
   <div class="qd-bterr" id="q36_healthErr" hidden></div>
@@ -328,18 +331,54 @@ body.masked main>:not(#tools5){visibility:hidden}body.masked main:after{display:
     <div class="qd-phead">
       <div>
         <div class="qd-ptitle">账户总收益 &amp; 池内单只标的 · 可选收益曲线</div>
-        <small id="q36_curveMeta">勾选「总体实盘账户」或任意池内标的自由对比（每日收盘及持仓/标的池变更后自动更新）</small>
+        <small id="q36_curveMeta">基金份额净值法（出入金不失真）· 支持切换收益率 / 纯收益金额 / 总资产与买卖标记</small>
       </div>
-      <div class="qd-seg" id="q36_crange">
-        <button data-cdays="30">近30天</button>
-        <button class="on" data-cdays="90">近90天</button>
-        <button data-cdays="180">近180天</button>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+        <div class="qd-seg" id="q36_cmode">
+          <button class="on" data-cmode="pct">收益率%</button>
+          <button data-cmode="pnl">收益金额</button>
+          <button data-cmode="eq">总资产</button>
+        </div>
+        <button class="qd-cpill on" id="q36_mkToggle" style="padding:5px 10px;font-size:11.5px" title="点击显示或隐藏曲线上的买卖与出入金标记">● 买卖标记</button>
+        <div class="qd-seg" id="q36_crange">
+          <button data-cdays="30">近30天</button>
+          <button class="on" data-cdays="90">近90天</button>
+          <button data-cdays="180">近180天</button>
+        </div>
       </div>
     </div>
     <div class="qd-cpills" id="q36_cpills"></div>
     <div class="qd-csum" id="q36_csum"></div>
-    <div class="qd-chart" id="q36_chart" style="min-height:215px"></div>
+    <div class="qd-chart" id="q36_chart" style="min-height:225px"></div>
+    <div id="q36_mkLegend" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px"></div>
   </div>
+  <dialog id="q36_cfDlg" style="max-width:440px;width:92%;border:none;border-radius:20px;padding:22px;box-shadow:0 24px 60px rgba(15,23,42,.22)">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <b style="font-size:16px">量化资金池 · 出入金登记</b>
+      <button type="button" id="q36_cfClose" style="border:none;background:transparent;font-size:20px;cursor:pointer;color:#64748b;padding:0 4px">×</button>
+    </div>
+    <div style="font-size:12px;color:#64748b;margin-bottom:12px;line-height:1.55">按<b>基金份额净值法</b>登记追加本金或提现：收益率与纯收益曲线<b>零失真</b>，且自动按「已落袋资金 × 32%」同步更新单笔下单上限（不含未平仓浮盈）。</div>
+    <div style="display:flex;gap:8px;margin-bottom:12px">
+      <button type="button" class="qd-cpill on" data-cfdir="1" style="flex:1;justify-content:center;padding:8px">+ 追加本金（入金）</button>
+      <button type="button" class="qd-cpill" data-cfdir="-1" style="flex:1;justify-content:center;padding:8px">- 提现出金</button>
+    </div>
+    <div style="display:flex;gap:8px;margin-bottom:8px">
+      <input id="q36_cfAmt" type="number" step="0.01" min="0.01" placeholder="输入金额 (USDT)，如 500" style="flex:1;padding:10px 12px;border:1px solid #cbd5e1;border-radius:11px;font-size:14px">
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+      <button type="button" class="qd-preset" data-cfpre="500">+500 U</button>
+      <button type="button" class="qd-preset" data-cfpre="1000">+1000 U</button>
+      <button type="button" class="qd-preset" data-cfpre="2000">+2000 U</button>
+    </div>
+    <input id="q36_cfNote" type="text" maxlength="80" placeholder="备注（可选，例如：币安现货追加本金）" style="width:100%;padding:9px 12px;border:1px solid #cbd5e1;border-radius:11px;font-size:13px;margin-bottom:12px">
+    <div id="q36_cfPrev" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px;font-size:12px;line-height:1.7;color:#334155;margin-bottom:12px"></div>
+    <div id="q36_cfErr" style="color:#dc2626;font-size:12px;margin-bottom:8px" hidden></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button type="button" id="q36_cfCancel" class="qd-preset" style="padding:9px 16px">取消</button>
+      <button type="button" id="q36_cfSubmit" class="qd-btn" style="padding:9px 18px">确认登记并生效</button>
+    </div>
+    <div id="q36_cfHist" style="margin-top:12px;border-top:1px solid #e2e8f0;padding-top:10px;font-size:11.5px;color:#64748b;max-height:120px;overflow-y:auto"></div>
+  </dialog>
 
   <!-- 任意标的 / 多标的组合：实时操作建议 + 近 1/2/3/5 年滚动回测对比（自动跟随当前生效策略版本） -->
   <div class="qd-glass qd-panel" id="q36_btBox">
@@ -428,7 +467,7 @@ body.masked main>:not(#tools5){visibility:hidden}body.masked main:after{display:
 (()=>{
 const G=id=>document.getElementById(id),N={BTCUSDT:'比特币',ETHUSDT:'以太坊',BNBUSDT:'币安币',SOLUSDT:'Solana',ZECUSDT:'大零币',PAXGUSDT:'现货黄金',SOXLBUSDT:'3x做多半导体',EWYBUSDT:'韩国大盘ETF',KORUBUSDT:'3x做多韩国',POPMARTBUSDT:'泡泡玛特',XIAOMIBUSDT:'小米集团'}
 const QCOLS=['#059669','#0284c7','#8b5cf6','#f59e0b','#e11d48','#14b8a6','#ec4899','#6366f1']
-let lastQData=null,selCurves=new Set(['__PORTFOLIO__']),curveDays=90
+let lastQData=null,selCurves=new Set(['__PORTFOLIO__']),curveDays=90,curveMode='pct',showMarkers=true,cfDir=1;
 const EM={off:'静默网页模式（邮件已关）',trades_only:'仅成交邮件提醒',always:'每日邮件已开启'}
 const px=x=>x==null||isNaN(x)?'--':Number(x)>=100?Number(x).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):Number(x)>=1?Number(x).toFixed(2):Number(x).toFixed(4)
 const cpx=(x,cur)=>({USD:'$',CNY:'¥',HKD:'HK$',KRW:'₩',EUR:'€',JPY:'¥',GBP:'£'}[(cur||'USD').toUpperCase()]||'$')+px(x)
@@ -455,92 +494,162 @@ function spark(arr,up,id){
  const ln=cs.map(c=>c[0].toFixed(1)+','+c[1].toFixed(1)).join(' '),col=up?'#10b981':'#f43f5e',ls=cs[cs.length-1]
  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><defs><linearGradient id="qsp_${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${col}" stop-opacity=".24"/><stop offset="100%" stop-color="${col}" stop-opacity="0"/></linearGradient></defs><polygon points="0,${h} ${ln} ${w},${h}" fill="url(#qsp_${id})"/><polyline fill="none" stroke="${col}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="${ln}"/><circle cx="${ls[0].toFixed(1)}" cy="${ls[1].toFixed(1)}" r="2.6" fill="${col}"/></svg>`
 }
-function drawChart(rows,initCap,curEq){
- const pts=(rows||[]).map(r=>({d:r.day,v:parseFloat(r.equity_usdt)})).filter(p=>!isNaN(p.v))
- if(!pts.length)pts.push({d:'今日',v:curEq})
- const W=920,H=210,pL=54,pR=20,pT=16,pB=28,vs=pts.map(p=>p.v).concat([initCap])
- let lo=Math.min(...vs),hi=Math.max(...vs)
- if(hi-lo<initCap*0.02){lo=initCap*0.96;hi=initCap*1.04}
- const X=i=>pts.length===1?(pL+W-pR)/2:pL+(i/(pts.length-1))*(W-pL-pR)
- const Y=v=>pT+(1-(v-lo)/(hi-lo))*(H-pT-pB)
- const yb=Y(initCap).toFixed(1),col=pts.at(-1).v>=initCap?'#10b981':'#f43f5e'
- const poly=pts.map((p,i)=>X(i).toFixed(1)+','+Y(p.v).toFixed(1)).join(' ')
- const area=pts.length>1?`${X(0).toFixed(1)},${H-pB} ${poly} ${X(pts.length-1).toFixed(1)},${H-pB}`:''
- const dots=pts.map((p,i)=>`<circle cx="${X(i).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="${pts.length===1?5:3.5}" fill="#fff" stroke="${col}" stroke-width="2.2"><title>${p.d}: ${p.v.toFixed(2)} U</title></circle>`).join('')
- G('q36_chart').innerHTML=`<svg viewBox="0 0 ${W} ${H}"><defs><linearGradient id="qeqG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${col}" stop-opacity=".22"/><stop offset="100%" stop-color="${col}" stop-opacity="0"/></linearGradient></defs><line x1="${pL}" y1="${yb}" x2="${W-pR}" y2="${yb}" stroke="rgba(100,116,139,.35)" stroke-dasharray="4 4"/><text x="${pL-6}" y="${+yb+4}" text-anchor="end" fill="#64748b" font-size="11" font-family="ui-monospace,monospace">${initCap.toFixed(0)}</text><text x="${pL-6}" y="${pT+5}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${hi.toFixed(0)}</text><text x="${pL-6}" y="${H-pB+4}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${lo.toFixed(0)}</text>${area?`<polygon points="${area}" fill="url(#qeqG)"/>`:''}${pts.length>1?`<polyline fill="none" stroke="${col}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${poly}"/>`:''}${dots}<text x="${pL}" y="${H-7}" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${pts[0].d}</text><text x="${W-pR}" y="${H-7}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${pts.at(-1).d}</text></svg>`
+function buildOpMap(d){
+ const byDay={};
+ const add=(day,ev)=>{if(!day)return;(byDay[day]=byDay[day]||[]).push(ev);};
+ [...(d.trades||[])].reverse().forEach(t=>{
+  const sd=(t.side||'').toUpperCase(),sym=(t.symbol||'').replace('USDT','');
+  const isAdd=sd.includes('ADD'),isBuy=sd.includes('BUY'),isSell=sd.includes('SELL');
+  const k=isAdd?'A':(isBuy?'B':'S');
+  const col=isAdd?'#2563eb':(isBuy?'#059669':'#e11d48');
+  const lbl=isAdd?'加':(isBuy?'买':'卖');
+  const p=parseFloat(t.price||0),u=parseFloat(t.usdt||0),pnl=parseFloat(t.pnl_usdt||0);
+  const tip=`${t.day} ${lbl} ${sym} @ $${px(p)} (${u.toFixed(1)}U${isSell?(`, 盈亏 ${pnl>=0?'+':''}${pnl.toFixed(2)}U`):''})`;
+  add(t.day,{k,lbl,col,tip,day:t.day,sym,short:`${lbl} ${sym}`});
+ });
+ [...(d.cashflows||[])].reverse().forEach(cf=>{
+  const amt=Number(cf.amount_usdt||0),dep=amt>=0;
+  const lbl=dep?'入':'出',col=dep?'#d97706':'#9333ea';
+  const tip=`${cf.day} ${dep?'入金':'出金'} ${amt>=0?'+':''}${amt.toFixed(2)}U (净值 ${Number(cf.nav_before||1).toFixed(4)}${cf.note?` · ${cf.note}`:''})`;
+  add(cf.day,{k:dep?'D':'W',lbl,col,tip,day:cf.day,sym:'USDT',short:`${lbl} ${Math.abs(amt).toFixed(0)}U`});
+ });
+ return byDay;
 }
-function drawMultiCurves(dates,list){
- const box=G('q36_chart')
- if(!dates.length||!list.length){box.innerHTML='<div class="qd-empty">暂无收益率数据，请点击同步现价</div>';return}
- const W=920,H=215,pL=54,pR=20,pT=16,pB=28
- const all=[0];list.forEach(s=>dates.forEach(dy=>{if(s.map[dy]!=null)all.push(s.map[dy])}))
- let lo=Math.min(...all),hi=Math.max(...all)
- if(hi-lo<0.04){lo-=0.02;hi+=0.02}
- const pd=(hi-lo)*0.08;lo-=pd;hi+=pd
- const X=i=>dates.length===1?(pL+W-pR)/2:pL+(i/(dates.length-1))*(W-pL-pR)
- const Y=v=>pT+(1-(v-lo)/(hi-lo))*(H-pT-pB),y0=Y(0)
+function renderMarkerStrip(opMap,validDays){
+ const el=G('q36_mkLegend');if(!el)return;
+ if(!showMarkers){el.innerHTML='';return;}
+ const dSet=new Set(validDays),list=[];
+ Object.keys(opMap).sort().forEach(dy=>{
+  if(dSet.has(dy))opMap[dy].forEach(ev=>list.push(ev));
+ });
+ if(!list.length){el.innerHTML='<small style="color:var(--q-sub)">当前区间暂无买卖或出入金操作记录</small>';return;}
+ el.innerHTML=list.slice(-14).map(ev=>`<span title="${ev.tip}" style="display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:11px;background:var(--q-code);border:1px solid var(--q-line);color:var(--q-ink2)"><i style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${ev.col}"></i><b>${ev.day.slice(5)}</b> ${ev.short} <small style="color:var(--q-sub)">${ev.tip.split(ev.short)[1]||''}</small></span>`).join('');
+}
+function drawChart(d){
+ const rows=d.equity_history||[],opMap=buildOpMap(d);
+ const pts=rows.map(r=>{
+  const eq=parseFloat(r.equity_usdt),nav=parseFloat(r.unit_nav||1),pnl=parseFloat(r.net_pnl);
+  const v=curveMode==='pct'?(nav-1):(curveMode==='pnl'?(isNaN(pnl)?eq-Number(d.net_deposited||d.initial_capital||500):pnl):eq);
+  return {d:r.day,v,eq,nav,pnl:isNaN(pnl)?0:pnl};
+ }).filter(p=>!isNaN(p.v));
+ const base=curveMode==='eq'?Number(d.net_deposited||d.initial_capital||500):0;
+ if(!pts.length)pts.push({d:'今日',v:base,eq:Number(d.total_equity||base),nav:Number(d.unit_nav||1),pnl:Number(d.total_pnl_usdt||0)});
+ const W=920,H=222,pL=58,pR=22,pT=24,pB=28,vs=pts.map(p=>p.v).concat([base]);
+ let lo=Math.min(...vs),hi=Math.max(...vs);
+ const minSpan=curveMode==='pct'?0.03:(curveMode==='pnl'?Math.max(10,Number(d.net_deposited||500)*0.02):Math.max(10,base*0.02));
+ if(hi-lo<minSpan){const m=(hi+lo)/2;lo=m-minSpan/2;hi=m+minSpan/2;}
+ const pd=(hi-lo)*0.14;lo-=pd;hi+=pd;
+ const X=i=>pts.length===1?(pL+W-pR)/2:pL+(i/(pts.length-1))*(W-pL-pR);
+ const Y=v=>pT+(1-(v-lo)/(hi-lo))*(H-pT-pB);
+ const yb=Y(base).toFixed(1),col=pts.at(-1).v>=base?'#10b981':'#f43f5e';
+ const fmtY=v=>curveMode==='pct'?pc(v,true,1):(curveMode==='pnl'?((v>=0?'+':'')+v.toFixed(0)+'U'):v.toFixed(0));
+ const fmtTip=p=>curveMode==='pct'?`${p.d}: ${pc(p.v,true,2)} (净值 ${p.nav.toFixed(4)} · 盈亏 ${p.pnl>=0?'+':''}${p.pnl.toFixed(2)}U)`:(curveMode==='pnl'?`${p.d}: ${p.pnl>=0?'+':''}${p.pnl.toFixed(2)}U (收益率 ${pc(p.nav-1,true,2)})`:`${p.d}: ${p.eq.toFixed(2)}U (纯盈亏 ${p.pnl>=0?'+':''}${p.pnl.toFixed(2)}U)`);
+ const poly=pts.map((p,i)=>X(i).toFixed(1)+','+Y(p.v).toFixed(1)).join(' ');
+ const area=pts.length>1?`${X(0).toFixed(1)},${H-pB} ${poly} ${X(pts.length-1).toFixed(1)},${H-pB}`:'';
+ const dots=pts.map((p,i)=>`<circle cx="${X(i).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="${pts.length===1?5:3.2}" fill="#fff" stroke="${col}" stroke-width="2"><title>${fmtTip(p)}</title></circle>`).join('');
+ let mkSvg='';
+ if(showMarkers){
+  pts.forEach((p,i)=>{
+   const evs=opMap[p.d];if(!evs||!evs.length)return;
+   const cx=X(i),cy=Y(p.v);
+   evs.forEach((ev,k)=>{
+    const dy=(ev.k==='S'||ev.k==='W')?(17+k*18):(-17-k*18);
+    const my=Math.max(pT-8,Math.min(H-pB-6,cy+dy));
+    mkSvg+=`<line x1="${cx.toFixed(1)}" y1="${cy.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${my.toFixed(1)}" stroke="${ev.col}" stroke-width="1.2" stroke-dasharray="2 2"/><g><circle cx="${cx.toFixed(1)}" cy="${my.toFixed(1)}" r="8.5" fill="${ev.col}" stroke="#fff" stroke-width="1.8"/><text x="${cx.toFixed(1)}" y="${(my+3.4).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="9.5" font-weight="800">${ev.lbl}</text><title>${ev.tip}</title></g>`;
+   });
+  });
+ }
+ G('q36_chart').innerHTML=`<svg viewBox="0 0 ${W} ${H}"><defs><linearGradient id="qeqG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${col}" stop-opacity=".22"/><stop offset="100%" stop-color="${col}" stop-opacity="0"/></linearGradient></defs><line x1="${pL}" y1="${yb}" x2="${W-pR}" y2="${yb}" stroke="rgba(100,116,139,.38)" stroke-dasharray="4 4"/><text x="${pL-6}" y="${+yb+4}" text-anchor="end" fill="#64748b" font-size="11" font-family="ui-monospace,monospace">${fmtY(base)}</text><text x="${pL-6}" y="${pT+5}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${fmtY(hi)}</text><text x="${pL-6}" y="${H-pB+4}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${fmtY(lo)}</text>${area?`<polygon points="${area}" fill="url(#qeqG)"/>`:''}${pts.length>1?`<polyline fill="none" stroke="${col}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${poly}"/>`:''}${dots}${mkSvg}<text x="${pL}" y="${H-7}" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${pts[0].d}</text><text x="${W-pR}" y="${H-7}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${pts.at(-1).d}</text></svg>`;
+ renderMarkerStrip(opMap,pts.map(p=>p.d));
+}
+function drawMultiCurves(dates,list,d){
+ const box=G('q36_chart'),opMap=buildOpMap(d);
+ if(!dates.length||!list.length){box.innerHTML='<div class="qd-empty">暂无收益率数据，请点击同步现价</div>';return;}
+ const W=920,H=222,pL=58,pR=22,pT=22,pB=28;
+ const all=[0];list.forEach(s=>dates.forEach(dy=>{if(s.map[dy]!=null)all.push(s.map[dy]);}));
+ let lo=Math.min(...all),hi=Math.max(...all);
+ if(hi-lo<0.04){lo-=0.02;hi+=0.02;}
+ const pd=(hi-lo)*0.12;lo-=pd;hi+=pd;
+ const X=i=>dates.length===1?(pL+W-pR)/2:pL+(i/(dates.length-1))*(W-pL-pR);
+ const Y=v=>pT+(1-(v-lo)/(hi-lo))*(H-pT-pB),y0=Y(0);
  const lines=list.map(s=>{
-  const pts=[];let li=-1,lv=0
-  dates.forEach((dy,i)=>{if(s.map[dy]!=null){pts.push(X(i).toFixed(1)+','+Y(s.map[dy]).toFixed(1));li=i;lv=s.map[dy]}})
-  if(!pts.length)return ''
-  return `<polyline fill="none" stroke="${s.col}" stroke-width="${s.bold?2.8:2.1}" ${s.bold?'stroke-dasharray="6 3"':''} stroke-linecap="round" stroke-linejoin="round" points="${pts.join(' ')}"/><circle cx="${X(li).toFixed(1)}" cy="${Y(lv).toFixed(1)}" r="${s.bold?4.2:3.3}" fill="${s.col}"><title>${s.label} (${dates[li]}): ${pc(lv,true,2)}</title></circle>`
- }).join('')
- const mid=Math.floor(dates.length/2)
- box.innerHTML=`<svg viewBox="0 0 ${W} ${H}"><line x1="${pL}" y1="${pT}" x2="${W-pR}" y2="${pT}" stroke="rgba(100,116,139,.12)"/><line x1="${pL}" y1="${y0.toFixed(1)}" x2="${W-pR}" y2="${y0.toFixed(1)}" stroke="rgba(100,116,139,.38)" stroke-dasharray="4 4"/><line x1="${pL}" y1="${H-pB}" x2="${W-pR}" y2="${H-pB}" stroke="rgba(100,116,139,.12)"/><text x="${pL-6}" y="${pT+5}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${pc(hi,true,0)}</text><text x="${pL-6}" y="${(y0+4).toFixed(1)}" text-anchor="end" fill="#64748b" font-size="11" font-family="ui-monospace,monospace">0%</text><text x="${pL-6}" y="${H-pB+4}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${pc(lo,true,0)}</text>${lines}<text x="${pL}" y="${H-7}" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${dates[0]}</text><text x="${X(mid).toFixed(1)}" y="${H-7}" text-anchor="middle" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${dates[mid]}</text><text x="${W-pR}" y="${H-7}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${dates.at(-1)}</text></svg>`
+  const pts=[];let li=-1,lv=0;
+  dates.forEach((dy,i)=>{if(s.map[dy]!=null){pts.push(X(i).toFixed(1)+','+Y(s.map[dy]).toFixed(1));li=i;lv=s.map[dy];}});
+  if(!pts.length)return '';
+  return `<polyline fill="none" stroke="${s.col}" stroke-width="${s.bold?2.8:2.1}" ${s.bold?'stroke-dasharray="6 3"':''} stroke-linecap="round" stroke-linejoin="round" points="${pts.join(' ')}"/><circle cx="${X(li).toFixed(1)}" cy="${Y(lv).toFixed(1)}" r="${s.bold?4.2:3.3}" fill="${s.col}"><title>${s.label} (${dates[li]}): ${pc(lv,true,2)}</title></circle>`;
+ }).join('');
+ let mkSvg='';
+ const pSeries=list.find(s=>s.key==='__PORTFOLIO__');
+ if(showMarkers&&pSeries){
+  dates.forEach((dy,i)=>{
+   const evs=opMap[dy];if(!evs||!evs.length||pSeries.map[dy]==null)return;
+   const cx=X(i),cy=Y(pSeries.map[dy]);
+   evs.forEach((ev,k)=>{
+    const my=Math.max(pT-8,Math.min(H-pB-6,cy+((ev.k==='S'||ev.k==='W')?(16+k*17):(-16-k*17))));
+    mkSvg+=`<g><circle cx="${cx.toFixed(1)}" cy="${my.toFixed(1)}" r="8" fill="${ev.col}" stroke="#fff" stroke-width="1.6"/><text x="${cx.toFixed(1)}" y="${(my+3.2).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="9" font-weight="800">${ev.lbl}</text><title>${ev.tip}</title></g>`;
+   });
+  });
+ }
+ const mid=Math.floor(dates.length/2);
+ box.innerHTML=`<svg viewBox="0 0 ${W} ${H}"><line x1="${pL}" y1="${pT}" x2="${W-pR}" y2="${pT}" stroke="rgba(100,116,139,.12)"/><line x1="${pL}" y1="${y0.toFixed(1)}" x2="${W-pR}" y2="${y0.toFixed(1)}" stroke="rgba(100,116,139,.38)" stroke-dasharray="4 4"/><line x1="${pL}" y1="${H-pB}" x2="${W-pR}" y2="${H-pB}" stroke="rgba(100,116,139,.12)"/><text x="${pL-6}" y="${pT+5}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${pc(hi,true,0)}</text><text x="${pL-6}" y="${(y0+4).toFixed(1)}" text-anchor="end" fill="#64748b" font-size="11" font-family="ui-monospace,monospace">0%</text><text x="${pL-6}" y="${H-pB+4}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${pc(lo,true,0)}</text>${lines}${mkSvg}<text x="${pL}" y="${H-7}" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${dates[0]}</text><text x="${X(mid).toFixed(1)}" y="${H-7}" text-anchor="middle" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${dates[mid]}</text><text x="${W-pR}" y="${H-7}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${dates.at(-1)}</text></svg>`;
+ renderMarkerStrip(opMap,dates);
 }
 function renderCurvesQ(d){
- const snap=d.snapshot||{coins:[]},coins=snap.coins||[]
- const valid=new Set(['__PORTFOLIO__',...coins.map(c=>c.symbol)])
- selCurves=new Set([...selCurves].filter(k=>valid.has(k)))
- if(!selCurves.size)selCurves.add('__PORTFOLIO__')
- const cmap={__PORTFOLIO__:'#0f172a'}
- coins.forEach((c,i)=>cmap[c.symbol]=QCOLS[i%QCOLS.length])
- const allOn=coins.length>0&&coins.every(c=>selCurves.has(c.symbol))
+ const snap=d.snapshot||{coins:[]},coins=snap.coins||[];
+ const valid=new Set(['__PORTFOLIO__',...coins.map(c=>c.symbol)]);
+ selCurves=new Set([...selCurves].filter(k=>valid.has(k)));
+ if(!selCurves.size)selCurves.add('__PORTFOLIO__');
+ const cmap={__PORTFOLIO__:'#0f172a'};
+ coins.forEach((c,i)=>cmap[c.symbol]=QCOLS[i%QCOLS.length]);
+ const allOn=coins.length>0&&coins.every(c=>selCurves.has(c.symbol));
  G('q36_cpills').innerHTML=[
   `<button class="qd-cpill ${selCurves.has('__PORTFOLIO__')?'on':''}" data-ckey="__PORTFOLIO__"><span class="qd-sw" style="background:${selCurves.has('__PORTFOLIO__')?'#10b981':'#0f172a'}"></span>总体实盘账户</button>`,
   ...coins.map(c=>`<button class="qd-cpill ${selCurves.has(c.symbol)?'on':''}" data-ckey="${c.symbol}"><span class="qd-sw" style="background:${cmap[c.symbol]}"></span>${N[c.symbol]||c.symbol.replace('USDT','')}${c.qty>0?' · 持仓':''}</button>`),
   `<button class="qd-cpill" data-ckey="__ALL__" style="border-style:dashed">${allOn?'仅看总体账户':'全选对比'}</button>`
- ].join('')
+ ].join('');
  G('q36_cpills').onclick=e=>{
-  const b=e.target.closest('button[data-ckey]');if(!b)return
-  const k=b.dataset.ckey
-  if(k==='__ALL__')selCurves=allOn?new Set(['__PORTFOLIO__']):new Set(['__PORTFOLIO__',...coins.map(c=>c.symbol)])
-  else if(selCurves.has(k)){if(selCurves.size>1)selCurves.delete(k)}
-  else selCurves.add(k)
-  renderCurvesQ(d)
- }
- const onlyP=selCurves.size===1&&selCurves.has('__PORTFOLIO__')
+  const b=e.target.closest('button[data-ckey]');if(!b)return;
+  const k=b.dataset.ckey;
+  if(k==='__ALL__')selCurves=allOn?new Set(['__PORTFOLIO__']):new Set(['__PORTFOLIO__',...coins.map(c=>c.symbol)]);
+  else if(selCurves.has(k)){if(selCurves.size>1)selCurves.delete(k);}
+  else selCurves.add(k);
+  renderCurvesQ(d);
+ };
+ const onlyP=selCurves.size===1&&selCurves.has('__PORTFOLIO__');
+ const cmEl=G('q36_cmode');if(cmEl)cmEl.style.display=onlyP?'inline-flex':'none';
+ const crEl=G('q36_crange');if(crEl)crEl.style.display=onlyP?'none':'inline-flex';
  if(onlyP){
-  G('q36_curveMeta').textContent=`总体实盘账户净值曲线（含实时持仓估值 · 自动同步至 ${snap.fetched_at||'--'}）`
-  const tp=Number(d.total_pnl_usdt||0)
-  G('q36_csum').innerHTML=`<div class="qd-cstat"><span class="qd-sw" style="background:#10b981"></span><b>总体账户</b> <span class="qd-num">${d.total_equity.toFixed(2)} U</span> <span class="qd-num" style="color:${tp>=0?'var(--q-green)':'var(--q-red)'};font-weight:700">${pc(d.total_return,true,2)} (${tp>=0?'+':''}$${tp.toFixed(2)})</span></div><div class="qd-cstat">持仓 <b>${d.holding_count}/${d.max_slots||d.total_symbols}</b> · 市值 <span class="qd-num">${d.position_usdt.toFixed(1)} U</span> · 现金 <span class="qd-num">${d.cash_usdt.toFixed(1)} U</span></div>`
-  drawChart(d.equity_history,d.initial_capital,d.total_equity)
-  return
+  const mDesc=curveMode==='pct'?'基金份额净值收益率（TWR，出入金不失真）':(curveMode==='pnl'?'累计纯收益金额（总资产 - 净投入本金，出入金不失真）':'账户真实总资产规模（含追加本金）');
+  G('q36_curveMeta').textContent=`${mDesc} · 同步至 ${snap.fetched_at||'--'}`;
+  const tp=Number(d.total_pnl_usdt||0),nav=Number(d.unit_nav||1),nd=Number(d.net_deposited||d.initial_capital||500);
+  G('q36_csum').innerHTML=`<div class="qd-cstat"><span class="qd-sw" style="background:#10b981"></span><b>总体账户</b> <span class="qd-num">净值 ${nav.toFixed(4)}</span> <span class="qd-num" style="color:${tp>=0?'var(--q-green)':'var(--q-red)'};font-weight:700">${pc(d.total_return,true,2)} (${tp>=0?'+':''}$${tp.toFixed(2)})</span></div><div class="qd-cstat">净投入 <span class="qd-num">${nd.toFixed(0)} U</span> · 持仓 <b>${d.holding_count}/${d.max_slots||d.total_symbols}</b> · 现金 <span class="qd-num">${d.cash_usdt.toFixed(1)} U</span></div>`;
+  drawChart(d);
+  return;
  }
- G('q36_curveMeta').textContent=`近 ${curveDays} 天相对收益率对比（起点归一化为 0.0% · 随每日行情与标的池自动更新）`
- const list=[],sums=[],dset=new Set()
+ G('q36_curveMeta').textContent=`近 ${curveDays} 天相对收益率对比（组合按基金份额净值法计算，出入金不失真）`;
+ const list=[],sums=[],dset=new Set();
  for(const c of coins){
-  if(!selCurves.has(c.symbol))continue
-  const ds=(c.series_dates||[]).slice(-curveDays),cs=(c.series_closes||[]).slice(-curveDays)
+  if(!selCurves.has(c.symbol))continue;
+  const ds=(c.series_dates||[]).slice(-curveDays),cs=(c.series_closes||[]).slice(-curveDays);
   if(ds.length>=2&&cs[0]>0){
-   const b0=cs[0],mp={}
-   ds.forEach((dy,i)=>{mp[dy]=cs[i]/b0-1;dset.add(dy)})
-   const er=cs.at(-1)/b0-1,lb=N[c.symbol]||c.symbol.replace('USDT',''),spx=c.sell_trigger||c.planned_sell_trigger
-   list.push({key:c.symbol,label:lb,col:cmap[c.symbol],map:mp,bold:false})
-   sums.push(`<div class="qd-cstat"><span class="qd-sw" style="background:${cmap[c.symbol]}"></span><b>${lb}</b> <span class="qd-num" style="color:${er>=0?'var(--q-green)':'var(--q-red)'};font-weight:700">${pc(er,true,1)}</span> <small class="qd-num">买 $${px(c.buy_trigger)} · 卖 $${px(spx)}</small></div>`)
+   const b0=cs[0],mp={};
+   ds.forEach((dy,i)=>{mp[dy]=cs[i]/b0-1;dset.add(dy);});
+   const er=cs.at(-1)/b0-1,lb=N[c.symbol]||c.symbol.replace('USDT',''),spx=c.sell_trigger||c.planned_sell_trigger;
+   list.push({key:c.symbol,label:lb,col:cmap[c.symbol],map:mp,bold:false});
+   sums.push(`<div class="qd-cstat"><span class="qd-sw" style="background:${cmap[c.symbol]}"></span><b>${lb}</b> <span class="qd-num" style="color:${er>=0?'var(--q-green)':'var(--q-red)'};font-weight:700">${pc(er,true,1)}</span> <small class="qd-num">买 $${px(c.buy_trigger)} · 卖 $${px(spx)}</small></div>`);
   }
  }
- const tl=[...dset].sort()
+ const tl=[...dset].sort();
  if(selCurves.has('__PORTFOLIO__')&&tl.length>=2){
-  const em={};(d.equity_history||[]).forEach(r=>{const v=parseFloat(r.equity_usdt);if(r.day&&!isNaN(v))em[r.day]=v})
-  const ic=Number(d.initial_capital||500),pm={},eds=Object.keys(em).sort();let lv=ic
-  for(const dy of tl){if(em[dy]!=null)lv=em[dy];else if(eds.length&&dy>eds.at(-1))lv=Number(d.total_equity||lv);pm[dy]=lv/ic-1}
-  const pr=d.total_return||0
-  list.unshift({key:'__PORTFOLIO__',label:'总体实盘账户',col:'#0f172a',map:pm,bold:true})
-  sums.unshift(`<div class="qd-cstat"><span class="qd-sw" style="background:#0f172a"></span><b>总体账户</b> <span class="qd-num" style="color:${pr>=0?'var(--q-green)':'var(--q-red)'};font-weight:700">${pc(pr,true,2)}</span> <small class="qd-num">${d.total_equity.toFixed(2)} U</small></div>`)
+  const nm={};(d.equity_history||[]).forEach(r=>{const v=parseFloat(r.unit_nav);if(r.day&&!isNaN(v))nm[r.day]=v-1;});
+  const pm={},eds=Object.keys(nm).sort();let lv=0;
+  for(const dy of tl){if(nm[dy]!=null)lv=nm[dy];else if(eds.length&&dy>eds.at(-1))lv=Number(d.total_return||lv);pm[dy]=lv;}
+  const pr=d.total_return||0;
+  list.unshift({key:'__PORTFOLIO__',label:'总体实盘账户(净值法)',col:'#0f172a',map:pm,bold:true});
+  sums.unshift(`<div class="qd-cstat"><span class="qd-sw" style="background:#0f172a"></span><b>总体账户</b> <span class="qd-num" style="color:${pr>=0?'var(--q-green)':'var(--q-red)'};font-weight:700">${pc(pr,true,2)}</span> <small class="qd-num">${d.total_equity.toFixed(2)} U</small></div>`);
  }
- G('q36_csum').innerHTML=sums.join('')
- drawMultiCurves(tl,list)
+ G('q36_csum').innerHTML=sums.join('');
+ drawMultiCurves(tl,list,d);
 }
 function renderQ(d){
  lastQData=d
@@ -561,15 +670,16 @@ function renderQ(d){
  G('q36_eq').innerHTML=`$${Number(ep[0]).toLocaleString('en-US')}<span class="dec">.${ep[1]}</span><span class="u">USDT</span>`
  const tp=Number(d.total_pnl_usdt||0),unrT=Number(d.unrealized_pnl_usdt||0),rlzT=Number(d.realized_pnl_usdt||0)
  const rp=G('q36_retPill');rp.textContent=`${pc(d.total_return,true,2)} (${tp>=0?'+':''}$${tp.toFixed(2)})`;rp.className='qd-rpill qd-num'+(d.total_return<0?' neg':'')
- G('q36_initSub').textContent=`初始 ${d.initial_capital.toFixed(0)} U · 浮盈 ${unrT>=0?'+':''}${unrT.toFixed(2)} U · 已实现 ${rlzT>=0?'+':''}${rlzT.toFixed(2)} U`
- const posPct=d.total_equity>0?(d.position_usdt/d.total_equity)*100:0
- G('q36_hold').textContent=`${d.holding_count} / ${slots}`
- G('q36_posSub').textContent=`市值 ${d.position_usdt.toFixed(1)} U (${posPct.toFixed(0)}%)`
- G('q36_posBar').style.width=Math.min(100,posPct).toFixed(1)+'%'
- const dd=G('q36_dd');dd.textContent=pc(d.drawdown,false,1);dd.className='qd-sv qd-num '+(d.drawdown<=-0.25?'neg':d.drawdown<-0.1?'warn':'pos')
- G('q36_ddLim').textContent=`熔断 -${(d.max_drawdown_limit*100).toFixed(0)}%`
- G('q36_cash').textContent=`${d.cash_usdt.toFixed(0)} U`
- G('q36_capLim').textContent=`单笔上限 ${d.max_single_order.toFixed(0)} U`
+ const nd=Number(d.net_deposited||d.initial_capital||500),rc=Number(d.realized_capital||nd),ordR=Math.round(Number(d.max_single_order_ratio||0.32)*100);
+ G('q36_initSub').textContent=`净投入 ${nd.toFixed(0)} U · 浮盈 ${unrT>=0?'+':''}${unrT.toFixed(2)} U · 已实现 ${rlzT>=0?'+':''}${rlzT.toFixed(2)} U`;
+ const posPct=d.total_equity>0?(d.position_usdt/d.total_equity)*100:0;
+ G('q36_hold').textContent=`${d.holding_count} / ${slots}`;
+ G('q36_posSub').textContent=`市值 ${d.position_usdt.toFixed(1)} U (${posPct.toFixed(0)}%)`;
+ G('q36_posBar').style.width=Math.min(100,posPct).toFixed(1)+'%';
+ const dd=G('q36_dd');dd.textContent=pc(d.drawdown,false,1);dd.className='qd-sv qd-num '+(d.drawdown<=-0.25?'neg':d.drawdown<-0.1?'warn':'pos');
+ G('q36_ddLim').textContent=`熔断 -${(d.max_drawdown_limit*100).toFixed(0)}%`;
+ G('q36_cash').textContent=`${d.cash_usdt.toFixed(0)} U`;
+ G('q36_capLim').textContent=`单笔上限 ${d.max_single_order.toFixed(0)} U (已落袋${rc.toFixed(0)}×${ordR}%)`;
  const top=[...coins].sort((a,b)=>(b.rank||0)-(a.rank||0))[0]
  G('q36_topRank').innerHTML=top?`强度居首：<b>${top.symbol.replace('USDT','')} ${top.multiplier.toFixed(2)}×</b>`:'强度居首：<b>--</b>'
  G('q36_lastDay').textContent=`已处理至 ${d.last_processed_day||'--'}`
@@ -664,7 +774,61 @@ async function loadQ(force=false){
   const mb=G('q36_mode');mb.className='qd-sp err';G('q36_modeTxt').textContent='离线'
  }finally{busy=false;btn.disabled=false;btn.textContent='↻ 同步币安现价'}
 }
-G('q36_refresh').onclick=()=>loadQ(true)
+G('q36_refresh').onclick=()=>loadQ(true);
+document.querySelectorAll('#q36_cmode [data-cmode]').forEach(b=>b.onclick=()=>{
+ document.querySelectorAll('#q36_cmode [data-cmode]').forEach(x=>x.classList.toggle('on',x===b));
+ curveMode=b.dataset.cmode;if(lastQData)renderCurvesQ(lastQData);
+});
+G('q36_mkToggle').onclick=()=>{
+ showMarkers=!showMarkers;
+ const mb=G('q36_mkToggle');
+ mb.classList.toggle('on',showMarkers);
+ mb.textContent=showMarkers?'● 买卖标记':'○ 买卖标记';
+ if(lastQData)renderCurvesQ(lastQData);
+};
+function updateCfPreview(){
+ if(!lastQData)return;
+ const raw=Math.max(0,parseFloat(G('q36_cfAmt').value)||0),delta=cfDir*raw;
+ const nd=Number(lastQData.net_deposited||lastQData.initial_capital||500);
+ const rc=Number(lastQData.realized_capital||nd),ratio=Number(lastQData.max_single_order_ratio||0.32);
+ const cash=Number(lastQData.cash_usdt||0),newRc=Math.max(0,rc+delta),newOrd=newRc*ratio;
+ G('q36_cfPrev').innerHTML=`<div>当前净投入：<b>${nd.toFixed(2)} U</b> → 变更后 <b>${(nd+delta).toFixed(2)} U</b>（可用现金 ${cash.toFixed(2)} → <b>${(cash+delta).toFixed(2)} U</b>）</div><div>已落袋基数：<b>${rc.toFixed(2)} U</b> → <b>${newRc.toFixed(2)} U</b>（不含未平仓浮盈）</div><div>动态单笔上限（${Math.round(ratio*100)}%）：<b>${Number(lastQData.max_single_order||0).toFixed(2)} U</b> → <b style="color:#059669">${newOrd.toFixed(2)} U</b></div><div style="color:#64748b">单位净值 ${Number(lastQData.unit_nav||1).toFixed(4)}（收益率 ${pc(lastQData.total_return,true,2)}）与纯盈亏均保持零失真</div>`;
+}
+function openCfDlg(){
+ if(!lastQData)return;
+ cfDir=1;G('q36_cfAmt').value='';G('q36_cfNote').value='';G('q36_cfErr').hidden=true;
+ document.querySelectorAll('#q36_cfDlg [data-cfdir]').forEach(x=>x.classList.toggle('on',Number(x.dataset.cfdir)===1));
+ const cfs=lastQData.cashflows||[];
+ G('q36_cfHist').innerHTML=cfs.length?('<b>历史出入金流水</b>'+cfs.slice(0,8).map(c=>`<div>${c.time.slice(0,16)} · <b style="color:${c.amount_usdt>=0?'#059669':'#e11d48'}">${c.amount_usdt>=0?'+':''}${c.amount_usdt.toFixed(2)} U</b> · 单笔上限→${c.max_order_after.toFixed(0)} U ${c.note?('· '+c.note):''}</div>`).join('')):'暂无历史出入金记录';
+ updateCfPreview();
+ G('q36_cfDlg').showModal();
+}
+G('q36_cfOpen').onclick=openCfDlg;
+G('q36_cfClose').onclick=()=>G('q36_cfDlg').close();
+G('q36_cfCancel').onclick=()=>G('q36_cfDlg').close();
+document.querySelectorAll('#q36_cfDlg [data-cfdir]').forEach(b=>b.onclick=()=>{
+ cfDir=Number(b.dataset.cfdir);
+ document.querySelectorAll('#q36_cfDlg [data-cfdir]').forEach(x=>x.classList.toggle('on',x===b));
+ updateCfPreview();
+});
+document.querySelectorAll('#q36_cfDlg [data-cfpre]').forEach(b=>b.onclick=()=>{
+ G('q36_cfAmt').value=b.dataset.cfpre;updateCfPreview();
+});
+G('q36_cfAmt').oninput=updateCfPreview;
+G('q36_cfSubmit').onclick=async()=>{
+ const raw=parseFloat(G('q36_cfAmt').value);
+ const err=G('q36_cfErr');err.hidden=true;
+ if(!raw||raw<=0){err.textContent='请输入大于 0 的金额';err.hidden=false;return;}
+ const btn=G('q36_cfSubmit');btn.disabled=true;btn.textContent='正在写入…';
+ try{
+  const r=await fetch('/quant_cashflow',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount_usdt:cfDir*raw,note:G('q36_cfNote').value.trim()})});
+  const j=await r.json();
+  if(!r.ok||!j.ok)throw new Error(j.error||('HTTP '+r.status));
+  if(j.dashboard)renderQ(j.dashboard);
+  G('q36_cfDlg').close();
+ }catch(e){err.textContent=e.message;err.hidden=false;}
+ finally{btn.disabled=false;btn.textContent='确认登记并生效';}
+};
 document.querySelectorAll('#q36_crange [data-cdays]').forEach(b=>b.onclick=()=>{
  document.querySelectorAll('#q36_crange [data-cdays]').forEach(x=>x.classList.toggle('on',x===b))
  curveDays=Number(b.dataset.cdays);if(lastQData)renderCurvesQ(lastQData)

@@ -83,14 +83,19 @@ def load_or_init_state(cfg: Config) -> PortfolioState:
         st = PortfolioState.from_dict(json.loads(STATE_PATH.read_text(encoding='utf-8')))
         for s in cfg.symbols:
             st.coins.setdefault(s, CoinState())
+        st.ensure_fund_fields(cfg.initial_capital_usdt)
         return st
-    return PortfolioState(
+    st = PortfolioState(
         cash=cfg.initial_capital_usdt,
         coins={s: CoinState() for s in cfg.symbols},
         last_processed_day='',
         peak_equity=cfg.initial_capital_usdt,
         created_utc=datetime.now(timezone.utc).isoformat(),
+        shares=cfg.initial_capital_usdt,
+        net_deposited=cfg.initial_capital_usdt,
+        peak_nav=1.0,
     )
+    return st
 
 
 def save_state(st: PortfolioState):
@@ -167,7 +172,8 @@ def execute_live(client: BinanceSpotClient, st: PortfolioState, sells, buys, cfg
                     continue
             flt = client.get_symbol_filters(s)
             min_n = max(12.0, flt['minNotional'])
-            spend = min(budget, cfg.max_single_order_usdt, avail_usdt)
+            dyn_max_order = cfg.effective_max_single_order(st)
+            spend = min(budget, dyn_max_order, avail_usdt)
             if cfg.max_single_pos_ratio > 0:
                 live_px_map = {}
                 for sym_k in cfg.symbols:
@@ -379,8 +385,11 @@ def run_once(cfg: Config, status_only: bool = False):
                     st.coins[s].ref = min(st.coins[s].ref, mc)
 
         eq_before = st.cash + sum(st.coins[s].qty * spot_map[s] for s in syms)
+        st.ensure_fund_fields(cfg.initial_capital_usdt)
+        nav_before = eq_before / st.shares if st.shares > 0 else 1.0
         st.peak_equity = max(st.peak_equity, eq_before)
-        dd = eq_before / st.peak_equity - 1.0 if st.peak_equity > 0 else 0.0
+        st.peak_nav = max(st.peak_nav, nav_before)
+        dd = nav_before / st.peak_nav - 1.0 if st.peak_nav > 0 else 0.0
         circuit_tripped = dd <= -cfg.max_portfolio_drawdown
 
         new_st, sells, buys, views, scale_k = decide_v38(
@@ -431,11 +440,17 @@ def run_once(cfg: Config, status_only: bool = False):
             for fl in fills:
                 append_csv(TRADES_CSV, {**fl, 'mode': mode_label})
 
-    # 3. 更新净值并持久化
+    # 3. 更新净值并持久化（单位净值 TWR 口径，出入金永不失真）
+    st.ensure_fund_fields(cfg.initial_capital_usdt)
     total_eq = st.cash + sum(st.coins[s].qty * spot_map[s] for s in syms)
+    unit_nav = total_eq / st.shares if st.shares > 0 else 1.0
+    net_pnl = total_eq - st.net_deposited
     st.peak_equity = max(st.peak_equity, total_eq)
-    cur_dd = total_eq / st.peak_equity - 1.0 if st.peak_equity > 0 else 0.0
+    st.peak_nav = max(st.peak_nav, unit_nav)
+    cur_dd = unit_nav / st.peak_nav - 1.0 if st.peak_nav > 0 else 0.0
     pos_cnt = sum(1 for s in syms if st.coins[s].qty > 0)
+    realized_cap = st.realized_capital()
+    eff_max_ord = cfg.effective_max_single_order(st)
 
     if not status_only and not already_done:
         save_state(st)
@@ -448,6 +463,10 @@ def run_once(cfg: Config, status_only: bool = False):
             'peak_usdt': round(st.peak_equity, 2),
             'drawdown': round(cur_dd, 4),
             'positions': pos_cnt,
+            'shares': round(st.shares, 6),
+            'net_deposited': round(st.net_deposited, 2),
+            'unit_nav': round(unit_nav, 6),
+            'net_pnl': round(net_pnl, 2),
         })
 
     # 4. 生成报告与推送
@@ -458,7 +477,8 @@ def run_once(cfg: Config, status_only: bool = False):
         f'# {cfg.strategy_version} 每日信号与账户报告（{report_day}）',
         '',
         f'- 运行模式：**{mode_label}** | 行情源：`{", ".join(sorted(sources))}`',
-        f'- 统一现金池净值：**{total_eq:,.2f} USDT**（现金 {st.cash:,.2f}，初始 {cfg.initial_capital_usdt:,.2f}，收益 {total_eq / cfg.initial_capital_usdt - 1:+.2%}，回撤 {cur_dd:.2%}）',
+        f'- 统一现金池净值：**{total_eq:,.2f} USDT**（现金 {st.cash:,.2f}，净投入 {st.net_deposited:,.2f}，纯盈亏 {net_pnl:+.2f} U，基金净值收益 {unit_nav - 1:+.2%}，回撤 {cur_dd:.2%}）',
+        f'- 动态单笔上限：**{eff_max_ord:,.2f} USDT**（已落袋基数 {realized_cap:,.2f} U × {cfg.max_single_order_ratio*100:.0f}%，不含未平仓浮盈）',
         f'- 持仓槽位：{pos_cnt} / {min(len(syms), cfg.max_slots)}（候选池 {len(syms)} 标的{ccap_txt}{v38_txt} · {corr_txt}） | 今日成交：{len(fills)} 笔'
         + (f' | 新仓协方差缩放：{scale_k:.2f}' if scale_k is not None else '')
         + (' | **已触发回撤熔断**' if circuit_tripped else ''),

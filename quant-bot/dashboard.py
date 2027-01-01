@@ -21,6 +21,7 @@ from urllib.parse import parse_qs, urlparse
 
 from backtest_lab import check_holdings_signals, run_backtest_query
 from binance_client import BinanceSpotClient
+from cashflow import enrich_equity_history, load_cashflows, record_cashflow
 from config import BOT_DIR, Config
 from dedicated_proxy import BACKUP_NODE_CONFIG, NODE_CONFIG, dedicated_binance_proxy, ordered_proxy_stages
 from gate_client import GateSpotClient
@@ -486,30 +487,23 @@ def build_payload(force_refresh: bool = False) -> dict:
             else ('vol_blocked' if c.get('vol_blocked') else ('buy_signal' if c.get('action') == 'BUY' else 'flat'))
         )
 
+    st.ensure_fund_fields(cfg.initial_capital_usdt)
+    cashflows = load_cashflows()
     total_eq = st.cash + pos_val
-    peak = max(st.peak_equity, total_eq, cfg.initial_capital_usdt)
-    dd = total_eq / peak - 1.0 if peak > 0 else 0.0
+    unit_nav = (total_eq / st.shares) if st.shares > 0 else 1.0
+    peak_nav = max(st.peak_nav, unit_nav, 1.0)
+    peak = max(st.peak_equity, total_eq, st.net_deposited)
+    dd = unit_nav / peak_nav - 1.0 if peak_nav > 0 else 0.0
     realized_total = round(sum(realized_by_sym.values()), 2)
-    total_pnl_usdt = round(total_eq - cfg.initial_capital_usdt, 2)
+    net_deposited = round(st.net_deposited, 2)
+    total_pnl_usdt = round(total_eq - st.net_deposited, 2)
+    realized_cap = round(st.realized_capital(), 2)
+    eff_max_order = cfg.effective_max_single_order(st)
 
-    # 实时把当日最新账户净值追加到曲线末尾，保证曲线永远反映当下持仓和价格
-    live_eq_rows = list(equity_rows)
-    if not live_eq_rows or live_eq_rows[-1].get('day') != today_bjt:
-        live_eq_rows.append({
-            'day': today_bjt,
-            'equity_usdt': f'{total_eq:.2f}',
-            'cash_usdt': f'{st.cash:.2f}',
-            'positions_usdt': f'{pos_val:.2f}',
-            'is_live': True,
-        })
-    else:
-        live_eq_rows[-1] = {
-            **live_eq_rows[-1],
-            'equity_usdt': f'{total_eq:.2f}',
-            'cash_usdt': f'{st.cash:.2f}',
-            'positions_usdt': f'{pos_val:.2f}',
-            'is_live': True,
-        }
+    # 基金份额净值法 + 纯盈亏曲线：历史行自动补齐，当日盯市实时更新，出入金零跳变
+    live_eq_rows = enrich_equity_history(
+        equity_rows, cashflows, cfg.initial_capital_usdt, st, total_eq, pos_val, today_bjt,
+    )
 
     reports = sorted([p.stem for p in REPORTS_DIR.glob('*.md')], reverse=True) if REPORTS_DIR.exists() else []
     report_contents = {
@@ -570,23 +564,30 @@ def build_payload(force_refresh: bool = False) -> dict:
         is_live=cfg.is_live_armed,
         email_mode=cfg.email_mode,
         initial_capital=cfg.initial_capital_usdt,
-        max_single_order=cfg.max_single_order_usdt,
+        net_deposited=net_deposited,
+        shares=round(st.shares, 6),
+        unit_nav=round(unit_nav, 6),
+        realized_capital=realized_cap,
+        max_single_order=eff_max_order,
+        max_single_order_ratio=cfg.max_single_order_ratio,
         max_drawdown_limit=cfg.max_portfolio_drawdown,
         last_processed_day=st.last_processed_day,
         total_equity=round(total_eq, 2),
         cash_usdt=round(st.cash, 2),
         position_usdt=round(pos_val, 2),
-        total_return=total_eq / cfg.initial_capital_usdt - 1.0,
+        total_return=round(unit_nav - 1.0, 6),
         total_pnl_usdt=total_pnl_usdt,
         unrealized_pnl_usdt=round(unrealized_total, 2),
         realized_pnl_usdt=realized_total,
         drawdown=dd,
         peak_equity=round(peak, 2),
+        peak_nav=round(peak_nav, 6),
         holding_count=sum(1 for s in cfg.symbols if s in st.coins and st.coins[s].qty > 0),
         total_symbols=len(cfg.symbols),
         schedule_time='每天 08:10（自动补跑）',
         snapshot=snap,
         equity_history=live_eq_rows,
+        cashflows=list(reversed(cashflows))[:50],
         trades=trade_rows[:100],
         reports=reports,
         report_contents=report_contents,
@@ -666,6 +667,27 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_json({'day': day, 'content': target.read_text(encoding='utf-8')})
         else:
             self._send_json({'error': 'not found'}, code=404)
+
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        if parsed.path != '/api/cashflow':
+            self._send_json({'error': 'not found'}, code=404)
+            return
+        try:
+            length = int(self.headers.get('Content-Length') or '0')
+            if length <= 0 or length > 65536:
+                raise ValueError('请求体大小异常')
+            body = json.loads(self.rfile.read(length).decode('utf-8'))
+            amt = float(body.get('amount_usdt', 0.0))
+            note = str(body.get('note', '') or '')
+            with _LOCK:
+                rec = record_cashflow(amt, note)
+            payload = build_payload(force_refresh=False)
+            self._send_json({'ok': True, 'record': rec, 'dashboard': payload})
+        except ValueError as e:
+            self._send_json({'ok': False, 'error': str(e)}, code=400)
+        except Exception as e:
+            self._send_json({'ok': False, 'error': f'出入金登记失败: {e}'}, code=500)
 
 
 def main():

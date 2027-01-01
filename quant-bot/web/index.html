@@ -376,7 +376,10 @@
       <h1 class="page-title" id="pageTitle">我的量化组合</h1>
       <div class="page-sub" id="subLine">正在连接本机量化实盘监控引擎…</div>
     </div>
-    <button class="sync-btn" id="refreshBtn" onclick="loadData(true)">↻ 同步币安现价</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <button class="sync-btn" style="background:rgba(255,255,255,0.92);color:var(--ink);border:1px solid var(--line);box-shadow:none" onclick="openCfModal()">± 出入金登记</button>
+      <button class="sync-btn" id="refreshBtn" onclick="loadData(true)">↻ 同步币安现价</button>
+    </div>
   </header>
 
   <div class="err-banner" id="errBanner"></div>
@@ -456,18 +459,53 @@
     <div class="panel-head">
       <div>
         <div class="panel-title">账户总收益 &amp; 池内单只标的 · 可选收益曲线</div>
-        <div class="sec-sub" id="curveMeta">勾选「总体实盘账户」或任意池内标的自由对比（每日收盘及持仓/标的池变更后自动更新）</div>
+        <div class="sec-sub" id="curveMeta">基金份额净值法（出入金不失真）· 支持切换收益率 / 纯收益金额 / 总资产与买卖标记</div>
       </div>
-      <div class="seg" id="curveRangeSeg">
-        <button data-days="30" onclick="setCurveRange(30)">近30天</button>
-        <button class="active" data-days="90" onclick="setCurveRange(90)">近90天</button>
-        <button data-days="180" onclick="setCurveRange(180)">近180天</button>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+        <div class="seg" id="curveModeSeg">
+          <button class="active" data-cmode="pct" onclick="setCurveMode('pct')">收益率%</button>
+          <button data-cmode="pnl" onclick="setCurveMode('pnl')">收益金额</button>
+          <button data-cmode="eq" onclick="setCurveMode('eq')">总资产</button>
+        </div>
+        <button class="curve-pill on" id="mkToggleBtn" onclick="toggleMarkers()" style="padding:5px 11px;font-size:12px" title="点击显示或隐藏曲线上的买卖与出入金标记">● 买卖标记</button>
+        <div class="seg" id="curveRangeSeg">
+          <button data-days="30" onclick="setCurveRange(30)">近30天</button>
+          <button class="active" data-days="90" onclick="setCurveRange(90)">近90天</button>
+          <button data-days="180" onclick="setCurveRange(180)">近180天</button>
+        </div>
       </div>
     </div>
     <div class="curve-pills" id="curvePills"></div>
     <div class="curve-summary" id="curveSummary"></div>
-    <div class="chart-wrap" id="chartBox" style="min-height:225px"></div>
+    <div class="chart-wrap" id="chartBox" style="min-height:230px"></div>
+    <div id="markerStrip" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px"></div>
   </section>
+
+  <dialog id="cfDialog" style="max-width:440px;width:92%;border:none;border-radius:20px;padding:22px;box-shadow:0 24px 60px rgba(15,23,42,.22)">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <b style="font-size:16px">量化资金池 · 出入金登记</b>
+      <button type="button" onclick="document.getElementById('cfDialog').close()" style="border:none;background:transparent;font-size:20px;cursor:pointer;color:#64748b">×</button>
+    </div>
+    <div style="font-size:12px;color:#64748b;margin-bottom:12px;line-height:1.55">按<b>基金份额净值法</b>登记追加本金或提现：收益率与纯收益曲线<b>零失真</b>，且自动按「已落袋资金 × 32%」同步更新单笔下单上限（不含未平仓浮盈）。</div>
+    <div style="display:flex;gap:8px;margin-bottom:12px">
+      <button type="button" class="curve-pill on" data-cfdir="1" onclick="setCfDir(1)" style="flex:1;justify-content:center;padding:8px">+ 追加本金（入金）</button>
+      <button type="button" class="curve-pill" data-cfdir="-1" onclick="setCfDir(-1)" style="flex:1;justify-content:center;padding:8px">- 提现出金</button>
+    </div>
+    <input id="cfAmtInp" type="number" step="0.01" min="0.01" placeholder="输入金额 (USDT)，如 500" oninput="refreshCfPreview()" style="width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:11px;font-size:14px;margin-bottom:8px">
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+      <button type="button" class="bt-preset" onclick="document.getElementById('cfAmtInp').value='500';refreshCfPreview()">+500 U</button>
+      <button type="button" class="bt-preset" onclick="document.getElementById('cfAmtInp').value='1000';refreshCfPreview()">+1000 U</button>
+      <button type="button" class="bt-preset" onclick="document.getElementById('cfAmtInp').value='2000';refreshCfPreview()">+2000 U</button>
+    </div>
+    <input id="cfNoteInp" type="text" maxlength="80" placeholder="备注（可选，例如：币安现货追加本金）" style="width:100%;padding:9px 12px;border:1px solid #cbd5e1;border-radius:11px;font-size:13px;margin-bottom:12px">
+    <div id="cfPreview" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px;font-size:12px;line-height:1.7;color:#334155;margin-bottom:12px"></div>
+    <div id="cfErr" style="color:#dc2626;font-size:12px;margin-bottom:8px;display:none"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button type="button" class="bt-preset" style="padding:9px 16px" onclick="document.getElementById('cfDialog').close()">取消</button>
+      <button type="button" id="cfSubmitBtn" class="sync-btn" style="padding:9px 18px" onclick="submitCashflow()">确认登记并生效</button>
+    </div>
+    <div id="cfHistBox" style="margin-top:12px;border-top:1px solid #e2e8f0;padding-top:10px;font-size:11.5px;color:#64748b;max-height:120px;overflow-y:auto"></div>
+  </dialog>
 
   <!-- Any Stock / Crypto Live Signal + 1/2/3/5Y Rolling Backtest Lab -->
   <section class="glass-card panel" id="btSection">
@@ -576,6 +614,9 @@ const NAMES = {
 const CURVE_COLORS = ['#059669', '#0284c7', '#8b5cf6', '#f59e0b', '#e11d48', '#14b8a6', '#ec4899', '#6366f1', '#0ea5e9'];
 let selectedCurves = new Set(['__PORTFOLIO__']);
 let curveRangeDays = 90;
+let curveMode = 'pct';
+let showTradeMarkers = true;
+let cfDirection = 1;
 const EMAIL_TEXT = {
   off: '静默网页模式（邮件已关）',
   trades_only: '仅成交邮件提醒',
@@ -720,8 +761,11 @@ function render(d) {
   retPill.textContent = `${fmtPct(d.total_return, true, 2)} (${pnlSign}$${totPnl.toFixed(2)})`;
   retPill.className = 'ret-pill num' + (d.total_return < 0 ? ' neg' : '');
   const unr = Number(d.unrealized_pnl_usdt || 0), rlz = Number(d.realized_pnl_usdt || 0);
+  const netDep = Number(d.net_deposited || d.initial_capital || 500);
+  const rcCap = Number(d.realized_capital || netDep);
+  const ordRatio = Math.round(Number(d.max_single_order_ratio || 0.32) * 100);
   document.getElementById('kpiInitSub').textContent =
-    `初始 ${d.initial_capital.toFixed(0)} U · 浮盈 ${unr >= 0 ? '+' : ''}${unr.toFixed(2)} U · 已实现 ${rlz >= 0 ? '+' : ''}${rlz.toFixed(2)} U`;
+    `净投入 ${netDep.toFixed(0)} U · 浮盈 ${unr >= 0 ? '+' : ''}${unr.toFixed(2)} U · 已实现 ${rlz >= 0 ? '+' : ''}${rlz.toFixed(2)} U`;
 
   const posPct = d.total_equity > 0 ? (d.position_usdt / d.total_equity) * 100 : 0;
   document.getElementById('kpiHold').textContent = `${d.holding_count} / ${slots}`;
@@ -735,7 +779,7 @@ function render(d) {
 
   document.getElementById('kpiCash').textContent = `${d.cash_usdt.toFixed(0)} U`;
   const singleCapTxt = (d.max_single_pos_ratio && d.max_single_pos_ratio > 0) ? ` · 单标≤${Math.round(d.max_single_pos_ratio * 100)}%` : '';
-  document.getElementById('capLimitTag').textContent = `单笔 ${d.max_single_order.toFixed(0)} U${singleCapTxt}`;
+  document.getElementById('capLimitTag').textContent = `单笔 ${d.max_single_order.toFixed(0)} U (已落袋${rcCap.toFixed(0)}×${ordRatio}%)${singleCapTxt}`;
 
   // Dark Schedule Card
   const sortedByRank = [...(snap.coins || [])].sort((a, b) => (b.rank || 0) - (a.rank || 0));
@@ -917,6 +961,115 @@ function renderPoolHealth(ph, ig) {
   document.getElementById('phAlerts').innerHTML = alerts.join('');
 }
 
+function setCurveMode(mode) {
+  curveMode = mode;
+  document.querySelectorAll('#curveModeSeg button').forEach(b => b.classList.toggle('active', b.dataset.cmode === mode));
+  if (currentData) renderSelectableCurves(currentData);
+}
+
+function toggleMarkers() {
+  showTradeMarkers = !showTradeMarkers;
+  const btn = document.getElementById('mkToggleBtn');
+  btn.classList.toggle('on', showTradeMarkers);
+  btn.textContent = showTradeMarkers ? '● 买卖标记' : '○ 买卖标记';
+  if (currentData) renderSelectableCurves(currentData);
+}
+
+function buildOpEvents(d) {
+  const byDay = {};
+  const push = (day, ev) => { if (!day) return; (byDay[day] = byDay[day] || []).push(ev); };
+  [...(d.trades || [])].reverse().forEach(t => {
+    const sd = (t.side || '').toUpperCase();
+    const sym = (t.symbol || '').replace('USDT', '');
+    const isAdd = sd.includes('ADD'), isBuy = sd.includes('BUY'), isSell = sd.includes('SELL');
+    const k = isAdd ? 'A' : (isBuy ? 'B' : 'S');
+    const col = isAdd ? '#2563eb' : (isBuy ? '#059669' : '#e11d48');
+    const lbl = isAdd ? '加' : (isBuy ? '买' : '卖');
+    const p = parseFloat(t.price || 0), u = parseFloat(t.usdt || 0), pnl = parseFloat(t.pnl_usdt || 0);
+    const tip = `${t.day} ${lbl} ${sym} @ $${fmtPx(p)} (${u.toFixed(1)}U${isSell ? (`, 盈亏 ${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)}U`) : ''})`;
+    push(t.day, { k, lbl, col, tip, day: t.day, short: `${lbl} ${sym}` });
+  });
+  [...(d.cashflows || [])].reverse().forEach(cf => {
+    const amt = Number(cf.amount_usdt || 0), dep = amt >= 0;
+    const lbl = dep ? '入' : '出', col = dep ? '#d97706' : '#9333ea';
+    const tip = `${cf.day} ${dep ? '入金' : '出金'} ${amt >= 0 ? '+' : ''}${amt.toFixed(2)}U (净值 ${Number(cf.nav_before || 1).toFixed(4)}${cf.note ? ` · ${cf.note}` : ''})`;
+    push(cf.day, { k: dep ? 'D' : 'W', lbl, col, tip, day: cf.day, short: `${lbl} ${Math.abs(amt).toFixed(0)}U` });
+  });
+  return byDay;
+}
+
+function renderMarkerChips(opMap, days) {
+  const el = document.getElementById('markerStrip');
+  if (!el) return;
+  if (!showTradeMarkers) { el.innerHTML = ''; return; }
+  const set = new Set(days);
+  const list = [];
+  Object.keys(opMap).sort().forEach(dy => { if (set.has(dy)) opMap[dy].forEach(ev => list.push(ev)); });
+  if (!list.length) {
+    el.innerHTML = '<span style="font-size:11.5px;color:var(--subtle)">当前区间暂无买卖或出入金操作记录</span>';
+    return;
+  }
+  el.innerHTML = list.slice(-14).map(ev => `<span title="${ev.tip}" style="display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;font-size:11.5px;background:rgba(248,250,252,0.95);border:1px solid var(--line);color:var(--ink-2)"><i style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${ev.col}"></i><b>${ev.day.slice(5)}</b> ${ev.short} <span style="color:var(--subtle)">${ev.tip.split(ev.short)[1] || ''}</span></span>`).join('');
+}
+
+function openCfModal() {
+  if (!currentData) return;
+  cfDirection = 1;
+  document.getElementById('cfAmtInp').value = '';
+  document.getElementById('cfNoteInp').value = '';
+  document.getElementById('cfErr').style.display = 'none';
+  document.querySelectorAll('#cfDialog [data-cfdir]').forEach(b => b.classList.toggle('on', Number(b.dataset.cfdir) === 1));
+  const cfs = currentData.cashflows || [];
+  document.getElementById('cfHistBox').innerHTML = cfs.length
+    ? ('<b>历史出入金流水</b>' + cfs.slice(0, 8).map(c => `<div>${c.time.slice(0, 16)} · <b style="color:${c.amount_usdt >= 0 ? '#059669' : '#e11d48'}">${c.amount_usdt >= 0 ? '+' : ''}${c.amount_usdt.toFixed(2)} U</b> · 单笔上限→${c.max_order_after.toFixed(0)} U ${c.note ? ('· ' + c.note) : ''}</div>`).join(''))
+    : '暂无历史出入金记录';
+  refreshCfPreview();
+  document.getElementById('cfDialog').showModal();
+}
+
+function setCfDir(dir) {
+  cfDirection = dir;
+  document.querySelectorAll('#cfDialog [data-cfdir]').forEach(b => b.classList.toggle('on', Number(b.dataset.cfdir) === dir));
+  refreshCfPreview();
+}
+
+function refreshCfPreview() {
+  if (!currentData) return;
+  const raw = Math.max(0, parseFloat(document.getElementById('cfAmtInp').value) || 0);
+  const delta = cfDirection * raw;
+  const nd = Number(currentData.net_deposited || currentData.initial_capital || 500);
+  const rc = Number(currentData.realized_capital || nd);
+  const ratio = Number(currentData.max_single_order_ratio || 0.32);
+  const cash = Number(currentData.cash_usdt || 0);
+  const newRc = Math.max(0, rc + delta);
+  const newOrd = newRc * ratio;
+  document.getElementById('cfPreview').innerHTML = `<div>当前净投入：<b>${nd.toFixed(2)} U</b> → 变更后 <b>${(nd + delta).toFixed(2)} U</b>（现金 ${cash.toFixed(2)} → <b>${(cash + delta).toFixed(2)} U</b>）</div><div>已落袋基数：<b>${rc.toFixed(2)} U</b> → <b>${newRc.toFixed(2)} U</b>（不含未平仓浮盈）</div><div>动态单笔上限（${Math.round(ratio * 100)}%）：<b>${Number(currentData.max_single_order || 0).toFixed(2)} U</b> → <b style="color:#059669">${newOrd.toFixed(2)} U</b></div><div style="color:#64748b">单位净值 ${Number(currentData.unit_nav || 1).toFixed(4)}（收益率 ${fmtPct(currentData.total_return, true, 2)}）与纯盈亏均保持零失真</div>`;
+}
+
+async function submitCashflow() {
+  const raw = parseFloat(document.getElementById('cfAmtInp').value);
+  const err = document.getElementById('cfErr');
+  err.style.display = 'none';
+  if (!raw || raw <= 0) { err.textContent = '请输入大于 0 的金额'; err.style.display = 'block'; return; }
+  const btn = document.getElementById('cfSubmitBtn');
+  btn.disabled = true; btn.textContent = '正在写入…';
+  try {
+    const r = await fetch('/api/cashflow', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amount_usdt: cfDirection * raw, note: document.getElementById('cfNoteInp').value.trim() }),
+    });
+    const j = await r.json();
+    if (!r.ok || !j.ok) throw new Error(j.error || ('HTTP ' + r.status));
+    if (j.dashboard) { currentData = j.dashboard; render(j.dashboard); }
+    document.getElementById('cfDialog').close();
+  } catch (e) {
+    err.textContent = e.message; err.style.display = 'block';
+  } finally {
+    btn.disabled = false; btn.textContent = '确认登记并生效';
+  }
+}
+
 function setCurveRange(days) {
   curveRangeDays = days;
   document.querySelectorAll('#curveRangeSeg button').forEach(b => b.classList.toggle('active', Number(b.dataset.days) === days));
@@ -962,19 +1115,28 @@ function renderSelectableCurves(d) {
   const metaEl = document.getElementById('curveMeta');
   const sumEl = document.getElementById('curveSummary');
   const onlyPortfolio = selectedCurves.size === 1 && selectedCurves.has('__PORTFOLIO__');
+  const mSeg = document.getElementById('curveModeSeg');
+  const rSeg = document.getElementById('curveRangeSeg');
+  if (mSeg) mSeg.style.display = onlyPortfolio ? 'inline-flex' : 'none';
+  if (rSeg) rSeg.style.display = onlyPortfolio ? 'none' : 'inline-flex';
 
   if (onlyPortfolio) {
-    metaEl.textContent = `总体实盘账户净值曲线（含实时持仓估值 · 自动同步至 ${snap.fetched_at || '--'}）`;
+    const mDesc = curveMode === 'pct'
+      ? '基金份额净值收益率（TWR，出入金不失真）'
+      : (curveMode === 'pnl' ? '累计纯收益金额（总资产 - 净投入本金，出入金不失真）' : '账户真实总资产规模（含追加本金）');
+    metaEl.textContent = `${mDesc} · 同步至 ${snap.fetched_at || '--'}`;
     const totPnl = Number(d.total_pnl_usdt || 0);
+    const nav = Number(d.unit_nav || 1);
+    const nd = Number(d.net_deposited || d.initial_capital || 500);
     sumEl.innerHTML = `
-      <div class="curve-stat"><span class="curve-swatch" style="background:#10b981"></span><b>总体账户</b> <span class="num">${d.total_equity.toFixed(2)} U</span> <span class="num" style="color:${totPnl >= 0 ? 'var(--green)' : 'var(--red)'};font-weight:700">${fmtPct(d.total_return, true, 2)} (${totPnl >= 0 ? '+' : ''}$${totPnl.toFixed(2)})</span></div>
-      <div class="curve-stat">持仓 <b>${d.holding_count}/${d.max_slots || d.total_symbols}</b> · 市值 <span class="num">${d.position_usdt.toFixed(1)} U</span> · 现金 <span class="num">${d.cash_usdt.toFixed(1)} U</span></div>`;
-    renderChart(d.equity_history || [], d.initial_capital, d.total_equity);
+      <div class="curve-stat"><span class="curve-swatch" style="background:#10b981"></span><b>总体账户</b> <span class="num">净值 ${nav.toFixed(4)}</span> <span class="num" style="color:${totPnl >= 0 ? 'var(--green)' : 'var(--red)'};font-weight:700">${fmtPct(d.total_return, true, 2)} (${totPnl >= 0 ? '+' : ''}$${totPnl.toFixed(2)})</span></div>
+      <div class="curve-stat">净投入 <span class="num">${nd.toFixed(0)} U</span> · 持仓 <b>${d.holding_count}/${d.max_slots || d.total_symbols}</b> · 现金 <span class="num">${d.cash_usdt.toFixed(1)} U</span></div>`;
+    renderChart(d);
     return;
   }
 
-  // 多曲线 / 单只标的归一化收益率对比（起点 0.0%）
-  metaEl.textContent = `近 ${curveRangeDays} 天相对收益率对比（起点归一化为 0.0% · 随每日行情与池子变动自动更新）`;
+  // 多曲线 / 单只标的归一化收益率对比（组合按基金份额净值法，出入金不失真）
+  metaEl.textContent = `近 ${curveRangeDays} 天相对收益率对比（组合采用基金份额净值法，出入金不失真）`;
   const seriesList = [];
   const summaryParts = [];
   let dateSet = new Set();
@@ -997,43 +1159,43 @@ function renderSelectableCurves(d) {
 
   const timeline = [...dateSet].sort();
   if (selectedCurves.has('__PORTFOLIO__') && timeline.length >= 2) {
-    const eqMap = {};
+    const navMap = {};
     (d.equity_history || []).forEach(r => {
-      const v = parseFloat(r.equity_usdt);
-      if (r.day && !isNaN(v)) eqMap[r.day] = v;
+      const v = parseFloat(r.unit_nav);
+      if (r.day && !isNaN(v)) navMap[r.day] = v - 1.0;
     });
-    const initCap = Number(d.initial_capital || 500);
     const portMap = {};
-    let lastVal = initCap;
-    const eqDays = Object.keys(eqMap).sort();
+    let lastVal = 0.0;
+    const eqDays = Object.keys(navMap).sort();
     for (const day of timeline) {
-      if (eqMap[day] != null) lastVal = eqMap[day];
-      else if (eqDays.length && day > eqDays[eqDays.length - 1]) lastVal = Number(d.total_equity || lastVal);
-      portMap[day] = lastVal / initCap - 1.0;
+      if (navMap[day] != null) lastVal = navMap[day];
+      else if (eqDays.length && day > eqDays[eqDays.length - 1]) lastVal = Number(d.total_return || lastVal);
+      portMap[day] = lastVal;
     }
     const pRet = d.total_return || 0;
-    seriesList.unshift({ key: '__PORTFOLIO__', label: '总体实盘账户', color: '#0f172a', map: portMap, endRet: pRet, bold: true });
+    seriesList.unshift({ key: '__PORTFOLIO__', label: '总体实盘账户(净值法)', color: '#0f172a', map: portMap, endRet: pRet, bold: true });
     summaryParts.unshift(`<div class="curve-stat"><span class="curve-swatch" style="background:#0f172a"></span><b>总体账户</b> <span class="num" style="color:${pRet >= 0 ? 'var(--green)' : 'var(--red)'};font-weight:700">${fmtPct(pRet, true, 2)}</span> <span class="num" style="color:var(--muted)">${d.total_equity.toFixed(2)} U</span></div>`);
   }
 
   sumEl.innerHTML = summaryParts.join('');
-  renderMultiReturnSVG(timeline, seriesList);
+  renderMultiReturnSVG(timeline, seriesList, d);
 }
 
-function renderMultiReturnSVG(dates, seriesList) {
+function renderMultiReturnSVG(dates, seriesList, d) {
   const box = document.getElementById('chartBox');
+  const opMap = buildOpEvents(d);
   if (!dates.length || !seriesList.length) {
     box.innerHTML = '<div class="empty-state">暂无可绘制的收益率数据，请点击右上角同步行情</div>';
     return;
   }
-  const W = 980, H = 225, pL = 56, pR = 22, pT = 16, pB = 30;
+  const W = 980, H = 230, pL = 58, pR = 22, pT = 22, pB = 30;
   let allVals = [0];
   seriesList.forEach(s => {
     dates.forEach(day => { if (s.map[day] != null) allVals.push(s.map[day]); });
   });
   let lo = Math.min(...allVals), hi = Math.max(...allVals);
   if (hi - lo < 0.04) { lo -= 0.02; hi += 0.02; }
-  const pad = (hi - lo) * 0.08;
+  const pad = (hi - lo) * 0.12;
   lo -= pad; hi += pad;
   const X = i => dates.length === 1 ? (pL + W - pR) / 2 : pL + (i / (dates.length - 1)) * (W - pL - pR);
   const Y = v => pT + (1 - (v - lo) / (hi - lo)) * (H - pT - pB);
@@ -1053,6 +1215,20 @@ function renderMultiReturnSVG(dates, seriesList) {
       <circle cx="${X(lastIdx).toFixed(1)}" cy="${Y(lastVal).toFixed(1)}" r="${s.bold ? 4.2 : 3.4}" fill="${s.color}"><title>${s.label} (${dates[lastIdx]}): ${fmtPct(lastVal, true, 2)}</title></circle>`;
   }).join('');
 
+  let mkSvg = '';
+  const pSeries = seriesList.find(s => s.key === '__PORTFOLIO__');
+  if (showTradeMarkers && pSeries) {
+    dates.forEach((day, i) => {
+      const evs = opMap[day];
+      if (!evs || !evs.length || pSeries.map[day] == null) return;
+      const cx = X(i), cy = Y(pSeries.map[day]);
+      evs.forEach((ev, k) => {
+        const my = Math.max(pT - 8, Math.min(H - pB - 6, cy + ((ev.k === 'S' || ev.k === 'W') ? (16 + k * 17) : (-16 - k * 17))));
+        mkSvg += `<g><circle cx="${cx.toFixed(1)}" cy="${my.toFixed(1)}" r="8" fill="${ev.col}" stroke="#fff" stroke-width="1.6"/><text x="${cx.toFixed(1)}" y="${(my + 3.2).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="9" font-weight="800">${ev.lbl}</text><title>${ev.tip}</title></g>`;
+      });
+    });
+  }
+
   const midIdx = Math.floor(dates.length / 2);
   box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">
     <line x1="${pL}" y1="${pT}" x2="${W - pR}" y2="${pT}" stroke="rgba(15,23,42,0.06)"/>
@@ -1061,35 +1237,65 @@ function renderMultiReturnSVG(dates, seriesList) {
     <text x="${pL - 8}" y="${pT + 4}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${fmtPct(hi, true, 0)}</text>
     <text x="${pL - 8}" y="${(y0 + 4).toFixed(1)}" text-anchor="end" fill="#64748b" font-size="11" font-family="ui-monospace,monospace">0%</text>
     <text x="${pL - 8}" y="${H - pB + 4}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${fmtPct(lo, true, 0)}</text>
-    ${lines}
+    ${lines}${mkSvg}
     <text x="${pL}" y="${H - 8}" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${dates[0]}</text>
     <text x="${X(midIdx).toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${dates[midIdx]}</text>
     <text x="${W - pR}" y="${H - 8}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${dates[dates.length - 1]}</text>
   </svg>`;
+  renderMarkerChips(opMap, dates);
 }
 
-function renderChart(rows, initCap, curEq) {
+function renderChart(d) {
   const box = document.getElementById('chartBox');
-  const pts = rows.map(r => ({ day: r.day, eq: parseFloat(r.equity_usdt) })).filter(p => !isNaN(p.eq));
-  if (!pts.length) pts.push({ day: '今日', eq: curEq });
+  const rows = d.equity_history || [];
+  const opMap = buildOpEvents(d);
+  const netDep = Number(d.net_deposited || d.initial_capital || 500);
+  const pts = rows.map(r => {
+    const eq = parseFloat(r.equity_usdt), nav = parseFloat(r.unit_nav || 1), pnl = parseFloat(r.net_pnl);
+    const v = curveMode === 'pct' ? (nav - 1.0) : (curveMode === 'pnl' ? (isNaN(pnl) ? eq - netDep : pnl) : eq);
+    return { day: r.day, v, eq, nav, pnl: isNaN(pnl) ? 0 : pnl };
+  }).filter(p => !isNaN(p.v));
+  const base = curveMode === 'eq' ? netDep : 0;
+  if (!pts.length) pts.push({ day: '今日', v: base, eq: Number(d.total_equity || base), nav: Number(d.unit_nav || 1), pnl: Number(d.total_pnl_usdt || 0) });
 
-  const W = 980, H = 220, pL = 56, pR = 22, pT = 18, pB = 30;
-  const vals = pts.map(p => p.eq).concat([initCap]);
+  const W = 980, H = 230, pL = 60, pR = 22, pT = 24, pB = 30;
+  const vals = pts.map(p => p.v).concat([base]);
   let lo = Math.min(...vals), hi = Math.max(...vals);
-  if (hi - lo < initCap * 0.02) { lo = initCap * 0.96; hi = initCap * 1.04; }
+  const minSpan = curveMode === 'pct' ? 0.03 : (curveMode === 'pnl' ? Math.max(10, netDep * 0.02) : Math.max(10, base * 0.02));
+  if (hi - lo < minSpan) { const m = (hi + lo) / 2; lo = m - minSpan / 2; hi = m + minSpan / 2; }
+  const pad = (hi - lo) * 0.14;
+  lo -= pad; hi += pad;
   const xAt = i => pts.length === 1 ? (pL + W - pR) / 2 : pL + (i / (pts.length - 1)) * (W - pL - pR);
   const yAt = v => pT + (1 - (v - lo) / (hi - lo)) * (H - pT - pB);
-  const yBase = yAt(initCap);
-  const isGain = pts[pts.length - 1].eq >= initCap;
+  const yBase = yAt(base);
+  const isGain = pts[pts.length - 1].v >= base;
   const stroke = isGain ? '#10b981' : '#f43f5e';
-  const poly = pts.map((p, i) => `${xAt(i).toFixed(1)},${yAt(p.eq).toFixed(1)}`).join(' ');
+  const fmtY = v => curveMode === 'pct' ? fmtPct(v, true, 1) : (curveMode === 'pnl' ? ((v >= 0 ? '+' : '') + v.toFixed(0) + 'U') : v.toFixed(0));
+  const fmtTip = p => curveMode === 'pct'
+    ? `${p.day}: ${fmtPct(p.v, true, 2)} (净值 ${p.nav.toFixed(4)} · 盈亏 ${p.pnl >= 0 ? '+' : ''}${p.pnl.toFixed(2)}U)`
+    : (curveMode === 'pnl' ? `${p.day}: ${p.pnl >= 0 ? '+' : ''}${p.pnl.toFixed(2)}U (收益率 ${fmtPct(p.nav - 1, true, 2)})` : `${p.day}: ${p.eq.toFixed(2)}U (纯盈亏 ${p.pnl >= 0 ? '+' : ''}${p.pnl.toFixed(2)}U)`);
+  const poly = pts.map((p, i) => `${xAt(i).toFixed(1)},${yAt(p.v).toFixed(1)}`).join(' ');
   const area = pts.length > 1
     ? `${xAt(0).toFixed(1)},${H - pB} ${poly} ${xAt(pts.length - 1).toFixed(1)},${H - pB}`
     : '';
   const dots = pts.map((p, i) => `
-    <circle cx="${xAt(i).toFixed(1)}" cy="${yAt(p.eq).toFixed(1)}" r="${pts.length === 1 ? 5.5 : 3.8}" fill="#fff" stroke="${stroke}" stroke-width="2.4">
-      <title>${p.day}: ${p.eq.toFixed(2)} USDT</title>
+    <circle cx="${xAt(i).toFixed(1)}" cy="${yAt(p.v).toFixed(1)}" r="${pts.length === 1 ? 5.5 : 3.4}" fill="#fff" stroke="${stroke}" stroke-width="2.2">
+      <title>${fmtTip(p)}</title>
     </circle>`).join('');
+
+  let mkSvg = '';
+  if (showTradeMarkers) {
+    pts.forEach((p, i) => {
+      const evs = opMap[p.day];
+      if (!evs || !evs.length) return;
+      const cx = xAt(i), cy = yAt(p.v);
+      evs.forEach((ev, k) => {
+        const dy = (ev.k === 'S' || ev.k === 'W') ? (18 + k * 18) : (-18 - k * 18);
+        const my = Math.max(pT - 8, Math.min(H - pB - 6, cy + dy));
+        mkSvg += `<line x1="${cx.toFixed(1)}" y1="${cy.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${my.toFixed(1)}" stroke="${ev.col}" stroke-width="1.2" stroke-dasharray="2 2"/><g><circle cx="${cx.toFixed(1)}" cy="${my.toFixed(1)}" r="8.8" fill="${ev.col}" stroke="#fff" stroke-width="1.8"/><text x="${cx.toFixed(1)}" y="${(my + 3.4).toFixed(1)}" text-anchor="middle" fill="#fff" font-size="9.5" font-weight="800">${ev.lbl}</text><title>${ev.tip}</title></g>`;
+      });
+    });
+  }
 
   box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">
     <defs>
@@ -1099,17 +1305,18 @@ function renderChart(rows, initCap, curEq) {
       </linearGradient>
     </defs>
     <line x1="${pL}" y1="${pT}" x2="${W - pR}" y2="${pT}" stroke="rgba(15,23,42,0.06)"/>
-    <line x1="${pL}" y1="${yBase.toFixed(1)}" x2="${W - pR}" y2="${yBase.toFixed(1)}" stroke="rgba(15,23,42,0.18)" stroke-dasharray="4 4"/>
+    <line x1="${pL}" y1="${yBase.toFixed(1)}" x2="${W - pR}" y2="${yBase.toFixed(1)}" stroke="rgba(15,23,42,0.22)" stroke-dasharray="4 4"/>
     <line x1="${pL}" y1="${H - pB}" x2="${W - pR}" y2="${H - pB}" stroke="rgba(15,23,42,0.06)"/>
-    <text x="${pL - 8}" y="${pT + 4}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${hi.toFixed(0)}</text>
-    <text x="${pL - 8}" y="${(yBase + 4).toFixed(1)}" text-anchor="end" fill="#64748b" font-size="11" font-family="ui-monospace,monospace">${initCap.toFixed(0)}</text>
-    <text x="${pL - 8}" y="${H - pB + 4}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${lo.toFixed(0)}</text>
+    <text x="${pL - 8}" y="${pT + 4}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${fmtY(hi)}</text>
+    <text x="${pL - 8}" y="${(yBase + 4).toFixed(1)}" text-anchor="end" fill="#64748b" font-size="11" font-family="ui-monospace,monospace">${fmtY(base)}</text>
+    <text x="${pL - 8}" y="${H - pB + 4}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${fmtY(lo)}</text>
     ${area ? `<polygon points="${area}" fill="url(#eqGrad)"/>` : ''}
     ${pts.length > 1 ? `<polyline fill="none" stroke="${stroke}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" points="${poly}"/>` : ''}
-    ${dots}
+    ${dots}${mkSvg}
     <text x="${pL}" y="${H - 8}" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${pts[0].day}</text>
     <text x="${W - pR}" y="${H - 8}" text-anchor="end" fill="#94a3b8" font-size="11" font-family="ui-monospace,monospace">${pts[pts.length - 1].day}</text>
   </svg>`;
+  renderMarkerChips(opMap, pts.map(p => p.day));
 }
 
 function renderReports(days, rcMap) {
